@@ -1,5 +1,7 @@
 # Rotina · Etapa 0
 
+> Projeto aprovado para iniciar a Etapa 1. Os arquivos de implementação, resultados e comandos atuais estão no [README](README.md).
+
 **Proposta para aprovação** · 22 de dezembro de 2026 · Computador e Android · Português do Brasil
 
 O Rotina distribui minutos entre categorias e transforma essas cotas em uma agenda. O usuário vê o que coube, o que ficou pendente e o que realmente fez. Cada aparelho trabalha com seu próprio banco local. A consulta, a geração e a exportação para PDF funcionam sem serviço externo no desenho proposto.
@@ -9,7 +11,7 @@ O Rotina distribui minutos entre categorias e transforma essas cotas em uma agen
 | Parte | Conteúdo |
 |---|---|
 | [A](#a-arquitetura) | Três módulos, responsabilidades e build independente |
-| [B](#b-dados) | Diagrama, regras de integridade e [SQL completo](schema-v1.sql) |
+| [B](#b-dados) | Diagrama, regras de integridade e [SQL completo](core/src/main/resources/br/com/rotina/core/sql/migracoes/V001.sql) |
 | [C](#c-telas) | Nove telas e interações nas duas plataformas |
 | [D](#d-gerador) | Cotas, conversões, pseudocódigo, custo e exemplo |
 | [E](#e-dependências) | [Inventário de versões, tamanhos e justificativas](Dependencias.md) |
@@ -81,7 +83,7 @@ rotina/
 
 ## B. Dados
 
-**[Abrir o esquema SQLite integral](schema-v1.sql)** · Versão 1 · 10 tabelas, 3 visões, 6 gatilhos e 7 índices explícitos, além dos criados por chaves únicas.
+**[Abrir o esquema SQLite integral](core/src/main/resources/br/com/rotina/core/sql/migracoes/V001.sql)** · Versão 1 · 10 tabelas, 3 visões, 6 gatilhos e 7 índices explícitos, além dos criados por chaves únicas.
 
 ```text
 organogramas         1 ─── 0..N itens_organograma
@@ -282,7 +284,7 @@ Cada organograma pertence a um período. Recomendo manter a prioridade do pedido
 
 - Não encadear conversões. Uma fonte com cotas zero continua sendo uma fonte. Se faltar um dos meses para converter uma semana, indicar o mês ausente. Sem fonte completa, mostrar os compromissos e blocos preservados, sem gerar nem apagar nada. Dar acesso ao editor.
 - Usar razões de inteiros de 64 bits, com denominador comum para a conversão. Para cada categoria, calcular a parte inteira da cota convertida em passos de `g` minutos. Fixar o total de passos em `piso(soma exata / g)`. Repartir a diferença entre esse total e a soma dos pisos pelas maiores frações, um passo por categoria, com desempate pelo ID crescente. O resíduo total menor que um passo continua livre e aparece no relatório. Nunca elevar o total acima da conversão ou da capacidade do destino.
-- Exemplo de um dia derivado de duas cotas semanais de 105 e 165 minutos com passo 10. As frações diárias são 15 e 23 minutos e 4/7. Há três passos completos. A primeira fração residual é maior, portanto o resultado é 20 e 10 minutos. Exibir os valores de origem e o ajuste. O usuário pode rever antes de aplicar.
+- Exemplo corrigido na Etapa 1. Para cotas semanais de 105 e 165 minutos com passo 10, os valores diários são 15 e 23 minutos e 4/7. Os pisos já distribuem os três passos completos em 10 e 20 minutos. Para 125 e 165 minutos semanais, há quatro passos completos e os pisos consomem três. O quarto vai à primeira categoria pelo maior resto, resultando em 20 e 20 minutos. Exibir a origem e o ajuste antes de aplicar.
 - Cota direta é o teto original, inclusive após a troca do passo. Só o saldo para novos blocos é truncado na grade. Comparar o orçamento escolhido com as alternativas completas por categoria, antes do arredondamento, e informar divergências sem bloquear.
 - Uma semana que cruza o mês usa o mês de cada data. Por exemplo, de 26/01 a 01/02/2026, cotas mensais de 620 e 840 min para Estudo dão `6 × 620/31 + 1 × 840/28 = 150 min`. O resultado para 15 min é exato.
 

@@ -1,6 +1,8 @@
 # Rotina · Validação da Etapa 0 e plano de testes
 
-[Voltar ao projeto técnico](Etapa-0.md) · [Esquema executável](schema-v1.sql) · [Dependências](Dependencias.md)
+> Este documento registra o estado da Etapa 0 antes da implementação. Para executar o núcleo, consultar os resultados atuais ou publicar a partir do Git já inicializado, siga o [README da Etapa 1](README.md).
+
+[Voltar ao projeto técnico](Etapa-0.md) · [Esquema executável](core/src/main/resources/br/com/rotina/core/sql/migracoes/V001.sql) · [Dependências](Dependencias.md)
 
 ## 1. Evidências obtidas
 
@@ -39,10 +41,10 @@ O cenário não simula texto ilimitado, rotatividade de edições, séries de fi
 Com o utilitário `sqlite3` instalado, na pasta dos arquivos, o comando abaixo carrega a proposta em memória. É um procedimento de reprodução da estrutura. A sessão atual usou o mecanismo embutido do Node.
 
 ```powershell
-sqlite3 -bail ":memory:" ".read schema-v1.sql" "PRAGMA user_version" "PRAGMA foreign_key_check" "PRAGMA integrity_check" "SELECT nome FROM categorias ORDER BY id" "EXPLAIN QUERY PLAN SELECT 1 FROM conflitos_blocos WHERE bloco_id = 5"
+sqlite3 -bail ":memory:" ".read core/src/main/resources/br/com/rotina/core/sql/migracoes/V001.sql" "PRAGMA user_version" "PRAGMA foreign_key_check" "PRAGMA integrity_check" "SELECT nome FROM categorias ORDER BY id" "EXPLAIN QUERY PLAN SELECT 1 FROM conflitos_blocos WHERE bloco_id = 5"
 ```
 
-Para conferir manualmente os limites, abrir `sqlite3 ":memory:"`, usar `.read schema-v1.sql`, criar no editor SQL um organograma diário para uma data válida e tentar lançar 1.440 min em uma categoria e mais 1 em outra. Esperar `COTA_EXCEDIDA` e soma igual a 1.440. Repetir por alteração com duas cotas de 720 min, elevando a segunda a 721. Conferir também os limites da tabela de calendário.
+Para conferir manualmente os limites, abrir `sqlite3 ":memory:"`, usar `.read core/src/main/resources/br/com/rotina/core/sql/migracoes/V001.sql`, criar no editor SQL um organograma diário para uma data válida e tentar lançar 1.440 min em uma categoria e mais 1 em outra. Esperar `COTA_EXCEDIDA` e soma igual a 1.440. Repetir por alteração com duas cotas de 720 min, elevando a segunda a 721. Conferir também os limites da tabela de calendário.
 
 ## 2. Comandos previstos para as etapas de implementação
 
