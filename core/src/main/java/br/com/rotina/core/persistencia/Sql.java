@@ -40,7 +40,8 @@ public final class Sql {
     }
 
     public enum Consulta {
-        CATEGORIAS, ORGANOGRAMAS, FIXOS, EXCECOES, BLOCOS, REALIZADO, FAIXAS, ANOTACOES, VINCULOS;
+        CATEGORIAS, ORGANOGRAMAS, FIXOS, EXCECOES, BLOCOS, REALIZADO, FAIXAS, ANOTACOES, VINCULOS,
+        CONFIGURACAO, PLANOS_CATEGORIA, FORA_PERIODO, BLOCOS_SERIE, INTERVALOS;
         public final String sql = recurso("consultas/" + name().toLowerCase(Locale.ROOT));
     }
 

@@ -2,7 +2,19 @@
 
 Planejamento pessoal offline em português do Brasil. Um organograma distribui a cota de minutos de cada categoria. O gerador cria blocos de agenda, respeita compromissos fixos e explica o que não conseguiu alocar. O histórico registra o tempo realmente utilizado.
 
-**Etapa 1 em validação** · O módulo `core` é uma biblioteca Java 17. O aplicativo com janela JavaFX virá na Etapa 2. A interface Android e os adaptadores SQLite ainda não estão incluídos. Não há instalação de servidor, configuração de conta ou SDK Android para testar o núcleo.
+**Etapa 2 em validação** · O aplicativo para Windows usa Java 17, JavaFX e SQLite. Ele abre sem conta, servidor ou SDK Android. O aplicativo Android fica para a Etapa 3. O backup, o instalador e as medições finais ficam para a Etapa 4.
+
+**Para abrir nesta máquina**, dê dois cliques em [Abrir Rotina.bat](Abrir%20Rotina.bat). A distribuição local já compilada roda sem Gradle. O arquivo do banco fica em `%LOCALAPPDATA%\Rotina\rotina.db`, separado das saídas de build. A primeira abertura cria cinco categorias. Os dados de demonstração são exclusivos dos testes.
+
+### Primeiro uso
+
+1. Em **Hoje**, pressione **Ctrl+N** para criar um bloco. Informe início e fim no formato de 24 horas. Um fim anterior ao início representa o dia seguinte. Escolha **Dia completo** para reservar 24 horas.
+2. Em **Organogramas**, escolha dia, semana ou mês, distribua os minutos e salve. O gráfico e o tempo livre mudam ao digitar. Se a soma ultrapassar a capacidade, o botão Salvar fica indisponível e a tela mostra o excesso.
+3. Cadastre as séries e exceções em **Compromissos fixos**. Use **Ctrl+G** para simular, confira os avisos e escolha **Aplicar ao cronograma**. Gerar do zero descarta edições, travas e reservas após confirmação. Os fixos e os concluídos permanecem.
+4. Arraste o título para cima ou para baixo para ajustar o horário por intervalos. Um clique abre o editor. O menu de três pontos permite dividir, duplicar, travar ou registrar o tempo realizado. A caixa à esquerda conclui com a duração planejada. Use **Comparar categorias** para ver as diferenças.
+5. **Ctrl+T** retorna a Hoje. Salve as anotações diárias no painel à direita. **Ctrl+P** abre a revisão do dia selecionado. Faça os ajustes na lista e escolha **Salvar PDF** ou **Imprimir**. Aplique ao cronograma somente se quiser gravar títulos, horários e remoções permitidas. A ordem e os nomes de categoria impressos pertencem apenas ao rascunho.
+
+Na navegação por teclado, use Tab e Shift+Tab para percorrer os campos, Espaço para acionar controles e Esc para cancelar formulários. Em Ajustes, configure o intervalo de edição e o início da semana. O tema acompanha a configuração do Windows ao abrir e ao voltar à janela.
 
 ## Executar no Windows
 
@@ -16,18 +28,21 @@ $env:Path = "$env:JAVA_HOME\bin;$env:Path"
 ```powershell
 java -version
 .\gradlew.bat --version
-.\gradlew.bat :core:clean :core:build
-.\gradlew.bat :core:medir
+.\gradlew.bat :core:build :desktop:build :desktop:installDist
+.\gradlew.bat :desktop:run
 ```
 
-O primeiro build pode baixar Gradle e bibliotecas de teste. Depois de preencher o cache, compilar e executar todos os testes sem download.
+Em uma cópia nova, o primeiro build pode baixar o Gradle, JavaFX, SQLite e as bibliotecas de teste. O iniciador chama `:desktop:installDist` se a distribuição estiver ausente. Depois de alterar o código, execute essa tarefa de novo para atualizar o iniciador. O Gradle só inclui Android quando solicitado pela propriedade `comAndroid`. Para testar sem novos downloads após preencher o cache, execute os comandos abaixo.
 
 ```powershell
-.\gradlew.bat --offline :core:clean :core:build :core:medir
+.\gradlew.bat --offline :core:build :desktop:build :desktop:installDist
+.\gradlew.bat --offline :desktop:verificarTelas
+.\gradlew.bat --offline :core:medir
 jdeps -s .\core\build\libs\core-0.1.0.jar
+.\gradlew.bat --offline :desktop:run
 ```
 
-Em Linux ou macOS com JDK 17, usar `./gradlew :core:clean :core:build :core:medir`. Nesses sistemas o build ainda precisa de validação. O JAR de biblioteca não tem uma tela ou classe principal de aplicativo. A tarefa `medir` roda um programa de ensaio nos fontes de teste.
+O núcleo pode ser testado isoladamente com `.\gradlew.bat --offline :core:test`. A tarefa `verificarTelas` requer uma sessão gráfica, abre janelas de teste e usa arquivos SQLite temporários. A tarefa `medir` executa os cenários de ensaio do núcleo. Em Linux ou macOS, usar `./gradlew :core:build :desktop:run` com JDK 17. O desktop foi validado apenas no Windows x64.
 
 | Saída local após o build | Conteúdo |
 |---|---|
@@ -35,6 +50,10 @@ Em Linux ou macOS com JDK 17, usar `./gradlew :core:clean :core:build :core:medi
 | `core/build/reports/tests/test/index.html` | Relatório JUnit 5 com detalhes de cada caso |
 | `core/build/reports/checklist-teste.pdf` | Exemplo de duas páginas, gerado pelos testes |
 | `core/build/reports/checklist-medicao.pdf` | Exemplo de uma página, gerado por `:core:medir` |
+| `desktop/build/install/Rotina/` | JARs e scripts de desenvolvimento |
+| `desktop/build/reports/tests/test/index.html` | Testes de integração com o SQLite real |
+| `desktop/build/reports/telas/` | Capturas das nove telas, do formulário e da primeira execução |
+| `desktop/build/reports/telas/Checklist.pdf` | Exemplo A4 da agenda de teste do desktop |
 
 Os PDFs usam dados sintéticos para exercitar fonte, acentos, caixa vetorial, margens e paginação. A tarefa `clean` apaga as saídas geradas.
 
@@ -46,6 +65,12 @@ O projeto inclui os scripts, o JAR e as propriedades do Gradle Wrapper. Para rep
 gradle wrapper --gradle-version 8.11.1 --distribution-type bin --gradle-distribution-sha256-sum f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6
 ```
 
+## Estrutura do desktop
+
+- [Janela, adaptador SQLite e telas](desktop/src/main/java/br/com/rotina/desktop). A conexão pertence a um executor dedicado. As consultas usam parâmetros e a gravação em lote acontece em transação. A interface recebe o resultado pela thread do JavaFX.
+- [FXML, CSS, mensagens e fontes locais](desktop/src/main/resources/br/com/rotina/desktop). A estrutura principal é carregada por FXML. Os controles dinâmicos, o gráfico e a página A4 são montados em Java.
+- [Testes de banco e interface](desktop/src/test/java/br/com/rotina/desktop). As ocorrências de séries são projetadas ao navegar e podem ser registradas ao gerar ou concluir. As mudanças de séries ativas preservam o passado e bloqueiam a perda de ocorrências concluídas.
+
 ## O que o núcleo entrega
 
 | Área | Comportamento |
@@ -55,12 +80,12 @@ gradle wrapper --gradle-version 8.11.1 --distribution-type bin --gradle-distribu
 | [Geração](core/src/main/java/br/com/rotina/core/geracao) | Fonte direta ou derivada, maiores restos, preservação, verificação de colisões, distribuição por dia, janelas e limites de duração. Avisos e saldos por categoria. |
 | [Aplicação](core/src/main/java/br/com/rotina/core/aplicacao) | Comparação, divisão, duplicação, reservas de remoção e aplicação transacional de propostas com controle de revisão. |
 | [Impressão](core/src/main/java/br/com/rotina/core/impressao) | Rascunho independente, medição Courier, geometria A4 e escritor PDF 1.4 WinAnsi. Texto incompatível é recusado antes da exportação. |
-| [Portas](core/src/main/java/br/com/rotina/core/portas) e [SQL](core/src/main/resources/br/com/rotina/core/sql) | Contrato de sessão e transação, migração versionada, 9 consultas e 25 gravações parametrizadas. |
+| [Portas](core/src/main/java/br/com/rotina/core/portas) e [SQL](core/src/main/resources/br/com/rotina/core/sql) | Contrato de sessão e transação, migração versionada, 14 consultas e 25 gravações parametrizadas. |
 | [Testes e medição](core/src/test/java/br/com/rotina/core) | JUnit 5, dados de teste com semente fixa e medições reproduzíveis na JVM. |
 
 A arquitetura, as decisões de produto e as alternativas de impressão estão no [projeto técnico](Etapa-0.md). Consulte o [inventário de dependências](Dependencias.md) e o [roteiro de validação por plataforma](Validacao.md).
 
-### Contrato dos futuros adaptadores
+### Contrato dos adaptadores
 
 1. Ativar chaves estrangeiras em todas as conexões. Usar WAL com acesso serializado. O [V001.sql](core/src/main/resources/br/com/rotina/core/sql/migracoes/V001.sql) integral serve para um banco vazio autônomo. Em uma transação do adaptador, usar `Sql.migracoes(versaoAtual, Sql.VERSAO)`, que preserva os gatilhos e exclui a moldura externa. Atualizar a versão somente quando a migração terminar com êxito.
 2. Carregar todas as categorias referenciadas e as cotas candidatas do período. Para o gerador, incluir os dois dias anteriores e o dia imediatamente seguinte para verificar compromissos que atravessam a borda. Fornecer IDs persistidos positivos. Os negativos são temporários e devem receber uma nova chave ao salvar. Validar alterações de série junto com suas ocorrências existentes.
@@ -70,7 +95,8 @@ A arquitetura, as decisões de produto e as alternativas de impressão estão no
 
 ## Verificação em 22/12/2026
 
-- **45 testes aprovados** em seis classes JUnit, sem falhas, erros ou testes ignorados. A compilação usa Java 17, `-Xlint:all`, `-Werror` e `-proc:none`. O `jdeps` listou somente `java.base` para o JAR de produção.
+- **49 testes do núcleo e 7 do SQLite desktop**. A compilação usa Java 17, `-Xlint:all`, `-Werror` e `-proc:none`. O `jdeps` listou somente `java.base` para o JAR de produção do núcleo.
+- O ensaio JavaFX abriu as nove telas, simulou um dia com excesso de fixos e manuais, gravou um bloco pelo formulário, concluiu a atividade e preservou uma anotação pendente. A reabertura confirmou os dados salvos. O iniciador foi exercitado com um banco de teste isolado.
 - A execução independente em SQLite 3.54.1 repetiu 60 verificações da estrutura. Também foram preparados os 28 comandos do corpo da migração, as 9 consultas e as 25 gravações. Um ensaio de reatribuição confirmou a preservação dos minutos realizados. Esses ensaios SQL foram executados separadamente dos testes Java.
 - O leitor externo `pdfinfo` reconheceu os dois exemplos como PDF 1.4 em papel A4, com uma e duas páginas. Conferir visualmente a prévia, a impressão física e o comportamento em Android nas etapas respectivas.
 
@@ -94,11 +120,12 @@ A medição de PDF inclui layout, serialização, escrita e fechamento do arquiv
 
 - O gerador é guloso e determinístico. Uma sobra indica o que o algoritmo não conseguiu encaixar. Não há garantia de solução ótima. Se houver espaço, ele evita deixar um saldo menor que a duração mínima. Cotas de 75 minutos com limites de 30 e 60 podem usar blocos de 45 e 30.
 - O exemplo da Etapa 0 foi corrigido após um teste. Ao dividir 105 e 165 minutos semanais por sete com passo 10, os pisos já usam os três passos disponíveis, resultando em 10 e 20 minutos.
-- A compatibilidade efetiva das APIs do Android 26, o SQLite dos aparelhos, o tema e a impressão física ainda aguardam as etapas de plataforma. O PDF usa fonte base-14 e pode variar ligeiramente entre leitores. O backup operacional fica para a Etapa 4.
+- A impressão física, o comportamento com leitores de tela, a fonte ampliada do sistema e a operação em modo avião ainda exigem verificação manual. O build offline utiliza dependências já em cache. O PDF usa Courier base-14 e a prévia usa Liberation Mono nas coordenadas do núcleo. A aparência dos caracteres pode variar ligeiramente. O aplicativo rejeita caracteres fora de WinAnsi na impressão e permite corrigi-los no rascunho.
+- A compatibilidade efetiva das APIs do Android 26 e o SQLite dos aparelhos aguardam a Etapa 3. O backup operacional fica para a Etapa 4.
 
 ## Publicação privada
 
-O GitHub é usado somente durante o desenvolvimento. A pasta local já foi inicializada com o commit da Etapa 0. O plugin conectado não oferece criação de repositórios e a CLI local precisa de autenticação. Caso o repositório privado `rotina` ainda não exista na conta correta, estes comandos publicam somente os commits locais. O primeiro é interativo. Nunca colar tokens, senhas ou chaves em arquivos do projeto.
+O GitHub é usado somente durante o desenvolvimento. O Git local contém as Etapas 0 e 1 aprovadas. O plugin conectado não oferece criação de repositórios e a CLI local precisa de autenticação. Caso o repositório privado `rotina` ainda não exista na conta correta, estes comandos publicam somente os commits locais. O primeiro é interativo. Nunca colar tokens, senhas ou chaves em arquivos do projeto.
 
 ```powershell
 gh auth login --hostname github.com --git-protocol https --web
@@ -109,12 +136,13 @@ gh repo create rotina --private --source=. --remote=origin --push
 gh repo view --json name,visibility
 ```
 
-Com o remoto privado já configurado, revisar os arquivos da Etapa 1 e fazer o commit e o envio apenas após sua aprovação.
+Com o remoto privado já configurado, revisar os arquivos da Etapa 2 e fazer o commit e o envio apenas após sua aprovação.
 
 ```powershell
 git status --short
+git add -- .gitattributes "Abrir Rotina.bat" README.md Dependencias.md Validacao.md core/src desktop
 git diff --cached --check
 git diff --cached --stat
-git commit -m "Implementa o núcleo offline, o gerador, o PDF e os testes da Etapa 1"
+git commit -m "Implementa o desktop JavaFX, SQLite e impressão da Etapa 2"
 git push -u origin main
 ```

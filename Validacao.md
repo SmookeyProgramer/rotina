@@ -1,6 +1,6 @@
 # Rotina · Validação da Etapa 0 e plano de testes
 
-> Este documento registra o estado da Etapa 0 antes da implementação. Para executar o núcleo, consultar os resultados atuais ou publicar a partir do Git já inicializado, siga o [README da Etapa 1](README.md).
+> As seções de planejamento registram o estado da Etapa 0 antes da implementação. Para executar os módulos, consultar os resultados atuais ou publicar a partir do Git já inicializado, siga o [README](README.md).
 
 [Voltar ao projeto técnico](Etapa-0.md) · [Esquema executável](core/src/main/resources/br/com/rotina/core/sql/migracoes/V001.sql) · [Dependências](Dependencias.md)
 
@@ -140,6 +140,8 @@ Nas demais etapas, revisar e adicionar somente os arquivos da entrega aprovada. 
 
 ### Desktop · Roteiro manual
 
+Na Etapa 2, execute os itens 1 a 7. Para reproduzir o ensaio automatizado em sessão gráfica, use `.\gradlew.bat --offline :core:test :desktop:test :desktop:verificarTelas`. As imagens e o PDF ficam em `desktop/build/reports/telas`. Use os dados fictícios para comparar o checklist com a prévia. O teste não envia documentos à impressora.
+
 1. Iniciar sem rede com banco novo → cinco categorias, vazio útil e nenhum acesso a serviço externo.
 2. Usar apenas teclado e alternar tema do sistema → foco evidente, textos legíveis, atalhos e ações de edição acessíveis.
 3. Tentar salvar um fevereiro com 15 min a mais → excesso mostrado, salvar bloqueado e orçamento anterior preservado.
@@ -147,7 +149,7 @@ Nas demais etapas, revisar e adicionar somente os arquivos da entrega aprovada. 
 5. Dividir, duplicar, travar, editar e remover blocos. Regenerar e comparar com “Gerar do zero” → preservação e confirmação conforme a matriz.
 6. Concluir com tempo diferente do plano → Hoje, Semana e Mês concordam nas somas e diferenças.
 7. Abrir Ctrl+P, corrigir o rascunho e salvar PDF sem impressora → agenda intacta. Testar uma e duas folhas, impressão física quando disponível, cancelamento e aplicação explícita.
-8. Exportar, cancelar importação, testar cópia inválida e restaurar cópia válida → original preservado até a confirmação e valores equivalentes após reabertura.
+8. Na Etapa 4, exportar, cancelar importação, testar cópia inválida e restaurar cópia válida → original preservado até a confirmação e valores equivalentes após reabertura.
 
 ### Android · Roteiro manual
 

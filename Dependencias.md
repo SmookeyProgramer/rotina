@@ -1,6 +1,6 @@
-# Rotina · Dependências propostas
+# Rotina · Dependências
 
-[Voltar à Etapa 0](Etapa-0.md) · Seção E · Decisão pendente
+[Voltar à Etapa 0](Etapa-0.md) · Seção E · Núcleo e desktop verificados
 
 O núcleo em produção usa **zero bibliotecas externas**. A interface e o acesso ao banco ficam nos adaptadores. O download de dependências acontece no build. Os arquivos da aplicação ficam disponíveis localmente desde a primeira abertura.
 
@@ -12,7 +12,7 @@ Os links dos artefatos apontam aos POMs dos repositórios oficiais. Em 22/12/202
 |---|---:|---:|
 | Desktop, JavaFX e driver | 5 | 21,70 MB |
 | Android, incluindo transitivas previstas | 10 | 1,30 MB |
-| Testes do núcleo, só na JVM | 7 | 1,16 MB |
+| Testes do núcleo e desktop, só na JVM | 7 | 1,16 MB |
 
 ## Desktop
 
@@ -24,7 +24,7 @@ Os links dos artefatos apontam aos POMs dos repositórios oficiais. Em 22/12/202
 | [javafx-base](https://repo.maven.apache.org/maven2/org/openjfx/javafx-base/17.0.21/javafx-base-17.0.21.pom) | 17.0.21 | 745 kB | Propriedades e coleções observáveis requeridas por JavaFX. As coleções comuns não implementam essas interfaces. |
 | [org.xerial:sqlite-jdbc](https://repo.maven.apache.org/maven2/org/xerial/sqlite-jdbc/3.55.0.0/sqlite-jdbc-3.55.0.0.pom) | 3.55.0.0 | 12,39 MB | JDBC e bibliotecas SQLite nativas. O JDK oferece a API JDBC e precisa de um driver SQLite. JNI próprio aumentaria o custo por arquitetura. |
 
-Usar o plugin `application` do próprio Gradle e selecionar os módulos JavaFX pela plataforma, sem plugin OpenJFX adicional. Testar primeiro no Windows x64. Outro sistema requer seus próprios binários JavaFX, verificação de impressão, tema e empacotamento. O POM do driver marca SLF4J como opcional. Verificar a abertura da conexão em uma JVM limpa sem provedor de log. O JAR do driver contém nativos de mais de uma plataforma. Manter o original até medir o pacote. [Projeto Xerial](https://github.com/xerial/sqlite-jdbc)
+Na Etapa 2, o Gradle confirmou o projeto `core` e os cinco JARs externos desta tabela no classpath de execução. Os arquivos externos totalizaram 21.696.863 bytes no Windows x64. O plugin `application` do Gradle seleciona os módulos JavaFX pela plataforma. O driver abriu e reabriu bancos novos sem SLF4J. Seu JAR original inclui bibliotecas nativas para diversas plataformas. [Projeto Xerial](https://github.com/xerial/sqlite-jdbc)
 
 ## Android
 
@@ -67,7 +67,8 @@ Usar apenas Jupiter API para compilação de testes, Jupiter Engine e Platform L
 |---|---|---:|---|
 | [Gradle bin](https://services.gradle.org/distributions/gradle-8.11.1-bin.zip) | 8.11.1 | 136,92 MB | Wrapper reproduzível e coordenação dos módulos. `javac` isolado não executa as tarefas Android. |
 | [Android Gradle Plugin](https://dl.google.com/dl/android/maven2/com/android/tools/build/gradle/8.10.1/gradle-8.10.1.pom) | 8.10.1 | 12,97 MB | Apenas o JAR principal do plugin. Compila recursos, gera bindings, executa D8/R8 e monta o APK. Ferramentas manuais exigiriam reproduzir essas etapas. |
-| [Liberation Mono Regular](https://github.com/liberationfonts/liberation-fonts/releases/tag/2.1.5) | 2.1.5 | cerca de 0,3 MB, estimativa | Fonte local proposta para a prévia e impressão direta. Fontes do sistema variam entre aparelhos. Incluir a licença e confirmar o tamanho do TTF na Etapa 2. |
+| [Liberation Mono Regular](https://github.com/liberationfonts/liberation-fonts/releases/tag/2.1.5) | 2.1.5 | 319.508 bytes | Prévia e impressão direta com avanço fixo compatível com a grade do núcleo. A fonte monoespaçada padrão varia conforme o sistema. |
+| [Liberation Sans Regular e Bold](https://github.com/liberationfonts/liberation-fonts/releases/tag/2.1.5) | 2.1.5 | 825.168 bytes no total | Textos, campos e títulos em PT-BR. Empacotar as duas faces evita depender das fontes instaladas e da síntese de negrito. [Licença SIL OFL 1.1](desktop/src/main/resources/br/com/rotina/desktop/fontes/LICENSE) |
 
 Pré-requisitos da máquina de build, fora dos totais de bibliotecas do produto, são JDK 17 atualizado e, somente para Android, plataforma 36 com Build Tools 35.0.0 e Platform Tools. Variam por fornecedor e sistema. O Gradle e o AGP podem usar Kotlin internamente. A restrição proposta vale para fontes, arquivos Gradle em Groovy e artefatos de execução do aplicativo. [Compatibilidade oficial do AGP 8.10](https://developer.android.com/build/releases/agp-8-10-0-release-notes)
 

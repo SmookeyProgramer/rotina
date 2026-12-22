@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+<?import javafx.scene.shape.*?>
+<?import javafx.geometry.Insets?>
+<BorderPane fx:id="raiz" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1">
+  <left>
+    <VBox styleClass="lateral" prefWidth="222" minWidth="210" spacing="5">
+      <padding><Insets top="26" right="13" bottom="20" left="13"/></padding>
+      <HBox alignment="CENTER_LEFT" spacing="10" styleClass="marca">
+        <StackPane>
+          <Rectangle width="36" height="36" arcWidth="20" arcHeight="20" fill="#69deba"/>
+          <SVGPath content="M4 13A10 10 0 1 0 14 3 M6 12L12 18L23 5" stroke="#112e32" fill="TRANSPARENT" strokeWidth="2.5" strokeLineCap="ROUND" strokeLineJoin="ROUND"/>
+        </StackPane>
+        <Label text="%app" styleClass="logotipo"/>
+      </HBox>
+      <VBox fx:id="navegacao" spacing="3"/>
+      <Region VBox.vgrow="ALWAYS"/>
+      <Button fx:id="ajustes" text="%AJUSTES" styleClass="nav"/>
+      <HBox spacing="10" alignment="CENTER_LEFT" styleClass="local">
+        <Circle radius="4" fill="#69deba"/><Label text="%offline"/>
+      </HBox>
+    </VBox>
+  </left>
+  <center>
+    <VBox fx:id="area" styleClass="area" spacing="19">
+      <VBox fx:id="topo" spacing="18"/>
+      <HBox fx:id="aviso" managed="false" visible="false" spacing="10" alignment="CENTER_LEFT" styleClass="aviso">
+        <Label fx:id="mensagem" wrapText="true" HBox.hgrow="ALWAYS" maxWidth="Infinity"/>
+        <Button fx:id="desfazer" text="%desfazer" styleClass="link"/>
+        <Button text="×" accessibleText="%fechar" styleClass="icone" onAction="#ocultarAviso"/>
+      </HBox>
+      <StackPane fx:id="corpo" VBox.vgrow="ALWAYS" minHeight="0"><Label text="%carregando"/></StackPane>
+    </VBox>
+  </center>
+</BorderPane>

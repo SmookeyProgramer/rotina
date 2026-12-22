@@ -42,8 +42,11 @@ public final class Rascunho {
     public List<Item> itens() { return Collections.unmodifiableList(new ArrayList<>(itens)); }
     public void remover(int indice) { itens.remove(indice); }
     public void editar(int indice, String tarefa, int inicio, int fim) {
+        editar(indice, itens.get(indice).categoria, tarefa, inicio, fim);
+    }
+    public void editar(int indice, String categoria, String tarefa, int inicio, int fim) {
         Item item = itens.get(indice);
-        itens.set(indice, new Item(item.bloco, item.categoria, tarefa, inicio, fim));
+        itens.set(indice, new Item(item.bloco, categoria, tarefa, inicio, fim));
     }
     public void mover(int de, int para) {
         if (para < 0 || para >= itens.size()) throw new IndexOutOfBoundsException();
