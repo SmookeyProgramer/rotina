@@ -1,0 +1,38 @@
+plugins {
+    id 'com.android.application' version '8.10.1'
+}
+
+repositories { google() }
+
+android {
+    namespace 'br.com.rotina.android'
+    compileSdk 36
+    buildToolsVersion '35.0.0'
+
+    defaultConfig {
+        applicationId 'br.com.rotina.android'
+        minSdk 26
+        targetSdk 36
+        versionCode 1
+        versionName '0.1.0'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    buildFeatures { viewBinding true }
+    testOptions { unitTests.all { useJUnitPlatform() } }
+}
+
+dependencies {
+    implementation project(':core')
+    implementation 'androidx.recyclerview:recyclerview:1.2.1'
+    testImplementation 'org.junit.jupiter:junit-jupiter-api:5.12.2'
+    testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine:5.12.2'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.12.2'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.compilerArgs.add('-proc:none')
+}

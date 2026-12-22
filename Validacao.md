@@ -151,6 +151,22 @@ Na Etapa 2, execute os itens 1 a 7. Para reproduzir o ensaio automatizado em ses
 7. Abrir Ctrl+P, corrigir o rascunho e salvar PDF sem impressora → agenda intacta. Testar uma e duas folhas, impressão física quando disponível, cancelamento e aplicação explícita.
 8. Na Etapa 4, exportar, cancelar importação, testar cópia inválida e restaurar cópia válida → original preservado até a confirmação e valores equivalentes após reabertura.
 
+### Android · Verificação da Etapa 3
+
+O projeto Gradle inclui o Android somente com `-PcomAndroid=true`. O script [Compilar Android.ps1](Compilar%20Android.ps1) fez a resolução offline de `debugRuntimeClasspath` em uma cópia sem acentos. O SDK oficial ainda depende de aceite da licença. A compilação de verificação usou classes do Android 14, AAPT2, o gerador de ViewBinding, Java 17, D8 e apksig localmente. Os [comandos para o SDK 36](README.md#compilar-com-o-sdk-oficial) reproduzem o build padrão do projeto depois de instalado o SDK.
+
+| Ensaio em 22/12/2026 | Resultado |
+|---|---|
+| Regressão após extrair a persistência comum | 49 testes do núcleo e 7 do SQLite JDBC aprovados. |
+| Entrada e intervalos de impressão | 5 testes JUnit 5 aprovados em execução isolada na JVM, com as classes Android compiladas. |
+| Robolectric 4.13 em API 34 simulada | 3 cenários aprovados. Cobriram as nove telas, gravação de bloco e anotação, conclusão, simulação e aplicação preservando o concluído. O ensaio de rotação chamou a mudança de configuração para paisagem e confirmou a manutenção da edição e o bloqueio da cota de 1.441 minutos. |
+| Exportação pelo seletor simulado | O intent pediu a criação de um PDF. Um provedor de teste recebeu o arquivo pelo URI escolhido. O pdfinfo reconheceu uma página A4, 595,276 × 841,89 pt, PDF 1.4. |
+| APK de teste | 853.124 bytes. Assinaturas v2 e v3 verificadas. Mínimo 26, alvo 36, tabela de recursos alinhada em 4 bytes, 16 recursos SQL, sem permissões declaradas. |
+
+O Robolectric usou SQLite em modo legado. A primeira execução expôs a ausência de `PRAGMA data_version` nessa versão, tratada por uma revisão adicional do processo. A execução final emitiu o aviso `Invalid ID 0x00000000` ao abrir a Activity, sem impedir as asserções. Não houve renderização nativa, inspeção visual em aparelho, impressão física, teste em modo avião ou medição de desempenho móvel. A assinatura é de teste e o tamanho acima não representa a distribuição final.
+
+Relatórios locais em `android/build/reports/testes-jvm/` e `android/build/reports/simulacao/`. A segunda pasta contém o ensaio independente, o registro de execução, o resumo do manifesto e o PDF com dados fictícios. Os artefatos de teste são ignorados pelo Git.
+
 ### Android · Roteiro manual
 
 1. Instalar nos níveis 26 e 36, iniciar em modo avião → primeira abertura completa e manifesto sem INTERNET.
@@ -160,7 +176,7 @@ Na Etapa 2, execute os itens 1 a 7. Para reproduzir o ensaio automatizado em ses
 5. Criar conflito entre fixos, resolver por exceção, travar e remover blocos → o relatório identifica a data e aplica a política de preservação.
 6. Marcar concluído com zero e depois informar um intervalo real cruzando a meia-noite → resumo correto por data e categoria.
 7. Imprimir só a segunda folha, cancelar e depois salvar o PDF pelo seletor local → páginas corretas, sem alterações no cronograma e sem pedido de acesso amplo.
-8. Importar a cópia de desktop após prévia. Exportar de volta, testar arquivo truncado e cancelar → restauração válida compatível e rejeição sem perda do banco local.
+8. Na Etapa 4, importar a cópia de desktop após prévia. Exportar de volta, testar arquivo truncado e cancelar → restauração válida compatível e rejeição sem perda do banco local.
 
 ## 4. Metas e como medir
 

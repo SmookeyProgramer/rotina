@@ -1,17 +1,17 @@
 # Rotina · Dependências
 
-[Voltar à Etapa 0](Etapa-0.md) · Seção E · Núcleo e desktop verificados
+[Voltar à Etapa 0](Etapa-0.md) · Seção E · Dependências de execução dos três módulos
 
 O núcleo em produção usa **zero bibliotecas externas**. A interface e o acesso ao banco ficam nos adaptadores. O download de dependências acontece no build. Os arquivos da aplicação ficam disponíveis localmente desde a primeira abertura.
 
 ## O que foi verificado
 
-Os links dos artefatos apontam aos POMs dos repositórios oficiais. Em 22/12/2026, consultei os metadados e o `Content-Length` dos JARs e AARs. Valores em kB e MB decimais, arredondados. Os JARs JavaFX usam o classificador `win`. Os totais são somas dos arquivos selecionados, antes de empacotar, remover código ou incluir o runtime Java. **O tamanho de um APK ou instalador ainda precisa ser medido.** O grafo transitivo abaixo é o previsto pelos POMs. A resolução efetiva do Gradle será conferida no build de cada módulo.
+Os links dos artefatos apontam aos POMs dos repositórios oficiais. Em 22/12/2026, comparei os metadados com os JARs e AARs resolvidos. Valores em kB e MB decimais, arredondados. Os JARs JavaFX usam o classificador `win`. Os totais são somas dos arquivos selecionados, antes de empacotar, remover código ou incluir o runtime Java. Os tamanhos finais de distribuição serão medidos na Etapa 4.
 
 | Grupo | Arquivos consultados | Soma |
 |---|---:|---:|
 | Desktop, JavaFX e driver | 5 | 21,70 MB |
-| Android, incluindo transitivas previstas | 10 | 1,30 MB |
+| Android, incluindo transitivas resolvidas | 10 | 1,30 MB |
 | Testes do núcleo e desktop, só na JVM | 7 | 1,16 MB |
 
 ## Desktop
@@ -28,7 +28,7 @@ Na Etapa 2, o Gradle confirmou o projeto `core` e os cinco JARs externos desta t
 
 ## Android
 
-Proponho uma `Activity` da plataforma com Views XML, estados de tela próprios e adaptadores para `RecyclerView`. Isso dispensa AppCompat, Fragment AndroidX e componentes de navegação. A interpretação de “Activity/Fragment” é usar Activity como contêiner. O ViewBinding é gerado pelo AGP a partir dos layouts, sem processador de anotações do aplicativo. [Documentação do ViewBinding](https://developer.android.com/topic/libraries/view-binding)
+O Android usa uma `Activity` da plataforma com Views XML, estados de tela próprios e um adaptador para `RecyclerView`. Isso dispensa AppCompat, Fragment AndroidX e componentes de navegação. O ViewBinding gera o acesso ao layout principal sem processador de anotações do aplicativo. O Gradle resolveu 10 artefatos externos que totalizam 1.298.458 bytes. O grafo de execução não traz Kotlin. [Documentação do ViewBinding](https://developer.android.com/topic/libraries/view-binding)
 
 | Artefato | Versão | Tamanho | Função e alternativa |
 |---|---|---:|---|
@@ -43,7 +43,19 @@ Proponho uma `Activity` da plataforma com Views XML, estados de tela próprios e
 | [arch.core:core-common](https://dl.google.com/dl/android/maven2/androidx/arch/core/core-common/2.0.0/core-common-2.0.0.pom) | 2.0.0 | 11 kB | Estruturas auxiliares do Lifecycle. Não há substituição binária por coleções do JDK. |
 | [versionedparcelable](https://dl.google.com/dl/android/maven2/androidx/versionedparcelable/versionedparcelable/1.1.0/versionedparcelable-1.1.0.pom) | 1.1.0 | 31 kB | Serialização versionada usada pelo Core. O Parcelable nativo tem outro contrato. |
 
-**Por que propor uma versão de 2021.** A restrição a Kotlin foi interpretada também para a biblioteca padrão dentro do APK. A [versão 1.2.1](https://developer.android.com/jetpack/androidx/releases/recyclerview#1.2.1) tem um grafo pequeno sem Kotlin explícito nos POMs examinados. A [1.3.2](https://dl.google.com/dl/android/maven2/androidx/recyclerview/recyclerview/1.3.2/recyclerview-1.3.2.pom) inclui [poolingcontainer 1.0.0](https://dl.google.com/dl/android/maven2/androidx/customview/customview-poolingcontainer/1.0.0/customview-poolingcontainer-1.0.0.pom), que declara `core-ktx` e `kotlin-stdlib`. A escolha antiga abre mão de correções posteriores. Testar acessibilidade, rolagem, restauração de estado e compatibilidade no Android 8 e no alvo atual. Reavaliar antes da Etapa 3 se houver incompatibilidades ou problemas conhecidos. Não excluir transitivas à força.
+**Escolha do RecyclerView**. A restrição a Kotlin abrange a biblioteca padrão dentro do APK. A [versão 1.2.1](https://developer.android.com/jetpack/androidx/releases/recyclerview#1.2.1) tem um grafo pequeno sem Kotlin. A [1.3.2](https://dl.google.com/dl/android/maven2/androidx/recyclerview/recyclerview/1.3.2/recyclerview-1.3.2.pom) inclui [poolingcontainer 1.0.0](https://dl.google.com/dl/android/maven2/androidx/customview/customview-poolingcontainer/1.0.0/customview-poolingcontainer-1.0.0.pom), que declara `core-ktx` e `kotlin-stdlib`. A versão adotada abre mão de correções posteriores. Verificar rolagem, acessibilidade e restauração de estado nos aparelhos de destino.
+
+### Ferramentas do ensaio da Etapa 3
+
+O SDK oficial não estava instalado. Para testar os fontes localmente sem aceitar a licença em nome do usuário, usei as ferramentas a seguir fora do aplicativo. A compilação normal pelo Gradle continua configurada para a API 36. Os testes em JVM usam JUnit 5 no projeto. A simulação separada de Activity usa [Robolectric 4.13](https://robolectric.org/configuring/) em modo offline com JUnit 4.13.2 e dependências de ensaio, 37,14 MB ao todo, mais a imagem de classes abaixo.
+
+| Artefato local de ensaio | Tamanho medido | Finalidade |
+|---|---:|---|
+| [android-all 14-robolectric-10818077](https://repo.maven.apache.org/maven2/org/robolectric/android-all/14-robolectric-10818077/) | 137,67 MB | Classes e recursos do Android 14 para a JVM, sem o SDK oficial. O JDK sozinho não fornece Views, SQLite Android ou PrintManager. |
+| [AAPT2 8.10.1-12782657](https://dl.google.com/dl/android/maven2/com/android/tools/build/aapt2/8.10.1-12782657/aapt2-8.10.1-12782657.pom) | 2,10 MB | Compila e vincula recursos Android e inspeciona o manifesto binário. O compilador Java não processa esses recursos. |
+| [R8 8.10.24](https://dl.google.com/dl/android/maven2/com/android/tools/r8/8.10.24/r8-8.10.24.pom) | 18,03 MB | D8 converte as classes em DEX para Android. O javac gera bytecode para a JVM. |
+
+O gerador de ViewBinding e o verificador de assinatura vieram dos componentes de desenvolvimento do AGP 8.10.1. A prévia usa uma cópia local da Liberation Mono, com licença incluída no APK. O restante da interface Android usa a tipografia do sistema.
 
 SQLite, `java.time` nas APIs disponíveis desde 26, impressão, seletor de arquivos e desenho são da plataforma, com **0 bytes de biblioteca adicional**. O [Android lista SQLite 3.18 para API 26](https://developer.android.com/reference/android/database/sqlite/package-summary) e pode haver variação do fabricante. Sem permissão de rede ou de armazenamento amplo.
 
