@@ -3,6 +3,7 @@
 param(
     [switch] $SemRede,
     [switch] $ApenasDependencias,
+    [switch] $Otimizado,
     [string] $PastaTemporaria = (Join-Path $env:LOCALAPPDATA 'RotinaDev')
 )
 
@@ -37,12 +38,13 @@ foreach ($modulo in @('core','android')) {
     [void](New-Item -ItemType Directory -Path $destino)
     Copy-Item -LiteralPath "$PSScriptRoot\$modulo\build.gradle","$PSScriptRoot\$modulo\src" -Destination $destino -Recurse
 }
-$parametros = @('--console=plain','--max-workers=2','-PcomAndroid=true')
+$parametros = @('--console=plain','--max-workers=1','-PcomAndroid=true')
 if ($SemRede) { $parametros += '--offline' }
 if ($ApenasDependencias) {
     $parametros += @(':android:dependencies','--configuration','debugRuntimeClasspath')
 } else {
     $parametros += @(':core:test',':android:testDebugUnitTest',':android:lintDebug',':android:assembleDebug')
+    if ($Otimizado) { $parametros += ':android:assembleEnsaio' }
 }
 Push-Location -LiteralPath $trabalho
 try {
@@ -50,11 +52,14 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Falha no Gradle. Confira os detalhes em $trabalho." }
     if (-not $ApenasDependencias) {
         $saida = "$PSScriptRoot\android\build"
-        foreach ($pasta in @('outputs\apk\debug','reports')) {
+        $pastas = @('outputs\apk\debug','reports','test-results')
+        if ($Otimizado) { $pastas += 'outputs\apk\ensaio' }
+        foreach ($pasta in $pastas) {
             [void](New-Item -ItemType Directory -Path "$saida\$pasta" -Force)
             Copy-Item -Path "$trabalho\android\build\$pasta\*" -Destination "$saida\$pasta" -Recurse -Force
         }
         Write-Output "APK de desenvolvimento em $saida\outputs\apk\debug\android-debug.apk"
+        if ($Otimizado) { Write-Output "APK otimizado de teste em $saida\outputs\apk\ensaio\android-ensaio.apk" }
     }
 } finally {
     Pop-Location

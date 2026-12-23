@@ -13,14 +13,27 @@ android {
         applicationId 'br.com.rotina.android'
         minSdk 26
         targetSdk 36
-        versionCode 1
-        versionName '0.1.0'
+        versionCode 3
+        versionName '0.3.0'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
     buildFeatures { viewBinding true }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'src/main/rotina.pro'
+        }
+        // Mede o pacote otimizado sem distribuir ou solicitar chaves de produção.
+        ensaio {
+            initWith release
+            signingConfig signingConfigs.debug
+            matchingFallbacks = ['release']
+        }
+    }
     testOptions { unitTests.all { useJUnitPlatform() } }
 }
 

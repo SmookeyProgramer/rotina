@@ -10,9 +10,10 @@ import java.util.function.Function;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /** O executor do aplicativo é o único proprietário da conexão e dos statements. */
-public final class Banco extends BaseSqlite implements AutoCloseable {
+public final class Banco extends BaseSqlite {
     private final SQLiteOpenHelper abertura;
     private final SQLiteDatabase db;
+    private final boolean temporario;
     private final Map<String, SQLiteStatement> comandos = new HashMap<>();
     private long ultimo;
     private int alteracoes;
@@ -20,6 +21,7 @@ public final class Banco extends BaseSqlite implements AutoCloseable {
     private static final AtomicInteger REVISAO_LOCAL = new AtomicInteger();
 
     public Banco(Context contexto, String nome) {
+        temporario = false;
         abertura = new SQLiteOpenHelper(contexto.getApplicationContext(), nome, null, Sql.VERSAO) {
             @Override public void onConfigure(SQLiteDatabase banco) {
                 banco.setForeignKeyConstraintsEnabled(true);
@@ -42,10 +44,36 @@ public final class Banco extends BaseSqlite implements AutoCloseable {
         db = abertura.getWritableDatabase();
     }
 
+    private Banco(String caminho, boolean leitura) {
+        abertura = null;
+        temporario = true;
+        int modo = leitura ? SQLiteDatabase.OPEN_READONLY : SQLiteDatabase.CREATE_IF_NECESSARY;
+        db = SQLiteDatabase.openDatabase(caminho, null, modo | SQLiteDatabase.NO_LOCALIZED_COLLATORS,
+                banco -> { throw new IllegalStateException("BACKUP_INVALIDO"); });
+        try {
+            if (leitura) return;
+            db.setForeignKeyConstraintsEnabled(true);
+            db.beginTransaction();
+            try {
+                for (String sql : Sql.migracoes(0, Sql.VERSAO)) db.execSQL(sql);
+                db.setVersion(Sql.VERSAO);
+                db.setTransactionSuccessful();
+            } finally { db.endTransaction(); }
+        } catch (RuntimeException e) {
+            db.close();
+            throw e;
+        }
+    }
+
+    @Override protected Banco abrirCopia(java.nio.file.Path caminho, boolean leitura) {
+        return new Banco(caminho.toString(), leitura);
+    }
+
     @Override public void close() {
         for (SQLiteStatement st : comandos.values()) st.close();
         comandos.clear();
-        abertura.close();
+        if (abertura != null) abertura.close();
+        else db.close();
     }
 
     @Override public <T> T transacao(Function<Sessao, T> operacao) {
@@ -67,8 +95,8 @@ public final class Banco extends BaseSqlite implements AutoCloseable {
             alteracoes = antes;
             throw e;
         } finally {
-            if (sucesso && alteracoes!=antes) REVISAO_LOCAL.set(alteracoes);
             db.endTransaction();
+            if (!temporario && sucesso && alteracoes != antes) REVISAO_LOCAL.set(alteracoes);
         }
     }
 

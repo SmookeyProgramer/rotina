@@ -33,7 +33,7 @@ public final class Pdf {
                     break;
                 case LINHA:
                     s.append(x).append(' ').append(y).append(" m ").append(pontos(e.x + e.largura))
-                            .append(' ').append(y).append(" l S\n");
+                            .append(' ').append(pontos(Pagina.ALTURA - e.y - e.altura)).append(" l S\n");
                     break;
             }
         }

@@ -1,0 +1,166 @@
+package br.com.rotina.android;
+
+import android.app.AlertDialog;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.widget.FrameLayout;
+import java.io.File;
+import java.io.FileOutputStream;
+import android.os.Looper;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.TextView;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.LooperMode;
+import org.robolectric.shadows.ShadowAlertDialog;
+import static org.junit.Assert.*;
+import static org.robolectric.Shadows.shadowOf;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk={26,34},manifest=Config.NONE,qualifiers="w360dp-h800dp-mdpi")
+@LooperMode(LooperMode.Mode.PAUSED)
+public class InterfaceTest {
+    private RotinaActivity activity;
+    private View find(View v,String name,boolean button){
+        if(v instanceof TextView && (!button||v instanceof Button) && ((TextView)v).getText().toString().equals(name))return v;
+        if(v instanceof ViewGroup){
+            ViewGroup g=(ViewGroup)v;
+            for(int i=0;i<g.getChildCount();i++){
+                View result=find(g.getChildAt(i),name,button);
+                if(result!=null)return result;
+            }
+        }
+        return null;
+    }
+    private View at(String label, boolean button) throws Exception {
+        long stop=System.nanoTime()+12_000_000_000L;
+        do{
+            shadowOf(Looper.getMainLooper()).idle();
+            AlertDialog alert=ShadowAlertDialog.getLatestAlertDialog();
+            if(alert!=null && alert.isShowing())fail("Diálogo inesperado em "+label+" · "+shadowOf(alert).getMessage());
+            View v=find(activity.getWindow().getDecorView(),label,button);
+            if(v!=null)return v;
+            Thread.sleep(30);
+        }while(System.nanoTime()<stop);
+        throw new AssertionError("Controle ausente · "+label);
+    }
+    private void press(String name)throws Exception{assertTrue(at(name,true).performClick());}
+    private void checkSize(String name,int width,int height)throws Exception{
+        shadowOf(Looper.getMainLooper()).idle();
+        FrameLayout container=activity.findViewById(android.R.id.content);
+        View root=container.getChildAt(0);
+        root.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),
+                     View.MeasureSpec.makeMeasureSpec(height,View.MeasureSpec.EXACTLY));
+        root.layout(0,0,width,height);
+        checkControls(root);
+        String out=System.getProperty("rotina.capturas");
+        if(out!=null){
+            Bitmap image=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
+            root.draw(new Canvas(image));
+            try(FileOutputStream stream=new FileOutputStream(new File(out,name+"-"+width+".png"))){
+                assertTrue(image.compress(Bitmap.CompressFormat.PNG,100,stream));
+            }finally{image.recycle();}
+        }
+    }
+    private void checkControls(View v){
+        if(v.getVisibility()!=View.VISIBLE)return;
+        if(v.getParent() instanceof android.widget.LinearLayout){
+            View parent=(View)v.getParent();
+            assertTrue(v.getClass().getSimpleName()+" · fora da área útil",
+                v.getLeft()>=parent.getPaddingLeft() && v.getRight()<=parent.getWidth()-parent.getPaddingRight());
+        }
+        if(v instanceof Button || v instanceof EditText){
+            TextView b=(TextView)v;
+            assertTrue(b.getText()+" · largura "+b.getWidth(),b.getWidth()>=48);
+            assertTrue(b.getText()+" · altura "+b.getHeight(),b.getHeight()>=48);
+        }
+        if(v instanceof ViewGroup){
+            ViewGroup g=(ViewGroup)v;
+            for(int i=0;i<g.getChildCount();i++)checkControls(g.getChildAt(i));
+        }
+    }
+    private EditText field(String label)throws Exception{
+        View name=at(label,false);
+        EditText input=activity.findViewById(name.getLabelFor());
+        assertNotNull("Campo sem rótulo · "+label,input);
+        return input;
+    }
+    @Test public void dailyPlan() throws Exception{
+        try(org.robolectric.android.controller.ActivityController<RotinaActivity> controller =
+                    Robolectric.buildActivity(RotinaActivity.class)){
+            activity=controller.get();
+            activity.setTheme(android.R.style.Theme_Material_NoActionBar);
+            controller.setup();
+            at("Novo bloco",true);
+            checkSize("inicio",320,640);
+            press("Novo bloco");
+            field("Nome").setText("Leitura da manhã");
+            android.widget.Spinner category=activity.findViewById(at("Categoria",false).getLabelFor());
+            category.setSelection(1);
+            press("Salvar");
+            at("Leitura da manhã",false);
+            at("•••",true);
+            checkSize("agenda",360,800);
+            checkSize("agenda",800,470);
+            press("Semana");
+            at("Hoje",true);
+            checkSize("semana",320,720);
+            press("Hoje");
+            at("23h",false);
+            press("Horas");
+            at("Organogramas",false);
+            field("Estudo").setText("1:30");
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(190));
+            at("22h30 livres de 24h",false);
+            checkSize("horas",320,700);
+            if(System.getProperty("rotina.capturas")!=null){
+                TextView title=(TextView)find(activity.getWindow().getDecorView(),"Organogramas",false);
+                assertEquals("O título deve caber em uma linha",1,title.getLineCount());
+            }
+            checkSize("horas",360,800);
+            press("Salvar cotas");
+            at("Excluir organograma",true);
+            press("Checklist");
+            at("Tarefas avulsas",false);
+            press("+  Tarefa avulsa");
+            field("Nome").setText("Revisar notas");
+            press("Salvar");
+            at("Concluir",true);
+            press("Concluir");
+            at("Reabrir",true);
+            checkSize("tarefas",360,800);
+            press("Imprimir");
+            at("Salvar PDF",true);
+            checkSize("impressao",360,800);
+            press("Fixos");
+            press("Novo compromisso");
+            at("Repetir a cada",false);
+            checkSize("fixo",320,640);
+            checkSize("fixo",600,820);
+            checkSize("fixo",840,960);
+            android.widget.Spinner unit=activity.findViewById(at("Unidade",false).getLabelFor());
+            View weekdays=at("Dias da semana",false);
+            unit.setSelection(2);
+            shadowOf(Looper.getMainLooper()).idle();
+            assertEquals(View.GONE,weekdays.getVisibility());
+            unit.setSelection(1);
+            shadowOf(Looper.getMainLooper()).idle();
+            assertEquals(View.VISIBLE,weekdays.getVisibility());
+            field("Nome").setText("Ensaio de cancelamento");
+            press("Cancelar");
+            AlertDialog discard=ShadowAlertDialog.getLatestAlertDialog();
+            assertTrue(discard!=null && discard.isShowing());
+            assertTrue(discard.getButton(AlertDialog.BUTTON_POSITIVE).performClick());
+            at("Novo compromisso",true);
+            press("Mais");
+            at("Impressão e PDF",true);
+            checkSize("mais",360,750);
+        }
+    }
+}

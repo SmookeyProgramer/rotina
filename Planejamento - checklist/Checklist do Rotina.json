@@ -1,0 +1,191 @@
+{
+  "schema_version": "1.0",
+  "status": "ready",
+  "source_sha256": "b4ce4001f7db28678733585c75bb8fb79ee5b6a6aabc7761e9d3b077070457a9",
+  "original_prompt": "[@Prompt Optimizer](plugin://prompt-optimizer@openai-curated-remote) Não é, pelo gerar a quantidade de horas semanais mensais e diárias do organograma, ele somente coloca ali, gerar cronograma, o que você colocou no organograma, do que você colocou de horas por dia. O que eu preciso que você faça? Depois de você gerar, colocar a quantidade de salvar a quantidade de horas por categoria, eu preciso que você faça outra unidade de planejamento colocando tudo que você colocou salvo no organograma. Nessa nova aba do planejamento, ele criará uma nova checklist, então você poderá adicionar, colocar exatamente coisas que você tem que fazer no dia. Então, por exemplo, na parte de sono, aqui é um exemplo, você não precisa colocar no final, né? No sono você vai colocar, não, antes de dormir eu tenho que, como se fosse anotações, eu tenho que fazer uma janela de desaceleração pra mim dormir da melhor forma possível. Em estudo eu preciso estudar matemática, quantas tantas horas, física tantas horas, ler, fazer tal revisão. Na alimentação eu tenho tantas horas pra fazer isso. Então eu vou ter que comer isso, aquilo e aquela outra coisa, entende? Da mesma forma, ao gerar o PDF, no caso para imprimir, essas coisas que serão salvas, esses ícones que eu vou fazer também vai sair na impressão, né? Então eu também quero que você coloque a opção de eu colocar pra imprimir hoje, né, dia em dia que eu estou colocando e selecionar o dia de qual eu vou imprimir, né, que vai ficar gravado todos os dias que eu fizer, né? E salvo pra mim editar ou apagar determinado dia Bem como eu também irei poder imprimir o que eu coloquei que eu vou fazer na semana, né? Então, se eu coloquei ali no organograma semanal, então eu tenho tantas horas de tudo, tantas horas de sono, tantas horas de alimentação. Eu vou poder imprimir com essas tasks, né, essas outras tasks da semana para mim ter uma base do que eu tenho que fazer ao longo da semana. Então, por exemplo, vão ter semanas que eu vou ter que, por exemplo, ir ao banco e eu não tenho na semana agendado. Então, vai ter essa parte de tasks que eu tenho que fazer mini tasks, né, subcategorias, entre aspas, para eu colocar coisas a fazeres adicionais que às vezes não tem sempre E nos compromissos fixos também sairá impresso, né? Então, por exemplo, se no dia for, hoje é dia 22, nesse momento que eu estou nesse prompt, dia 22 de dezembro, é numa terça-feira. Então, no compromisso fixo tem que eu posso colocar o dia que vais e até o dia que acaba. E lá eu posso selecionar segunda, terça, quarta, quinta, sexta, isso seja fez, sábado e domingo, né? Isso vai aparecer na geração, na impressão, os dias que eu selecionei no compromisso. Então, esse compromisso fixo, ele é fixo até mesmo na impressão",
+  "sentence_count": 21,
+  "trigger_decision": "optimize",
+  "skip_reason": "",
+  "target_surface": "codex",
+  "candidate_constraints": [],
+  "compiled_prompt": {
+    "text": "# Rotina — Checklist por categoria\n\nImplemente uma aba **Checklist** em **Planejamento**. Depois de salvar o organograma, quero detalhar o que farei com as horas de cada categoria, mesmo antes de gerar o cronograma.\n\nMantenha o Rotina offline, em português, no Windows e no Android. O organograma define as cotas, a checklist descreve as tarefas e o cronograma organiza os horários. Preserve os dados atuais, o backup local e a revisão de impressão. Continue sem autenticar ou publicar no GitHub.\n\n## Requisitos\n\n1. Permita escolher dia, semana ou mês. Respeite a duração real do período e o início de semana configurado.\n2. Carregue todas as categorias e cotas salvas para o período escolhido, inclusive as que ainda não têm tarefas. Não exija redigitação nem transforme a cota em horas extras.\n3. Em cada categoria, permita adicionar, editar, marcar e excluir itens de checklist.\n4. Permita detalhar cada tarefa com texto, anotação, ícone e duração opcional. Ao dividir as horas entre tarefas, mostre o total atribuído ao lado da cota.\n5. Os exemplos do pedido não devem virar conteúdo padrão.\n6. Inclua tarefas avulsas, inclusive sem horário. Uma tarefa semanal pode ficar sem dia definido e deve aparecer uma vez naquela semana, sem se repetir automaticamente.\n7. Salve cada planejamento por período e permita reabrir dias anteriores.\n8. Permita editar ou apagar o planejamento de um dia com confirmação antes de excluir. Preserve outros dias, cotas, compromissos fixos e histórico realizado.\n9. Ofereça **Imprimir hoje** e **Escolher data**, usando a data local atual ou o planejamento salvo para o dia escolhido. Nunca fixe a data do exemplo.\n10. Em **Imprimir semana**, selecione a semana e inclua as horas do organograma semanal por categoria, as tarefas e os itens sem data.\n11. Mostre na prévia, no PDF A4 e no papel as tarefas salvas, anotações, durações, ícones e caixas de seleção com o estado de conclusão. Garanta legibilidade em preto e branco.\n12. Nos compromissos fixos, permita definir início e fim de vigência e selecionar qualquer combinação de dias, de segunda a domingo.\n13. Na geração e nas impressões diária e semanal, inclua cada ocorrência fixa uma única vez, na data e no horário corretos. Respeite os dias escolhidos, a vigência e as exceções. Proteja os fixos contra remoção ou mudança de horário na revisão.\n\n**Verificação**\n\nConfira que salvar e reabrir mantém as tarefas, que regenerar horários preserva a checklist e que apagar um dia deixa os demais intactos. Compare prévia e PDF de um dia e de uma semana com tarefas avulsas e um compromisso dentro e fora da vigência.",
+    "sections": [
+      {
+        "id": "outcome",
+        "decision": "include",
+        "content": "# Rotina — Checklist por categoria\n\nImplemente uma aba **Checklist** em **Planejamento**. Depois de salvar o organograma, quero detalhar o que farei com as horas de cada categoria, mesmo antes de gerar o cronograma.",
+        "reason": ""
+      },
+      {
+        "id": "relevant_context",
+        "decision": "include",
+        "content": "Mantenha o Rotina offline, em português, no Windows e no Android. O organograma define as cotas, a checklist descreve as tarefas e o cronograma organiza os horários. Preserve os dados atuais, o backup local e a revisão de impressão. Continue sem autenticar ou publicar no GitHub.",
+        "reason": ""
+      },
+      {
+        "id": "must_preserve_constraints",
+        "decision": "include",
+        "content": "## Requisitos\n\n1. Permita escolher dia, semana ou mês. Respeite a duração real do período e o início de semana configurado.\n2. Carregue todas as categorias e cotas salvas para o período escolhido, inclusive as que ainda não têm tarefas. Não exija redigitação nem transforme a cota em horas extras.\n3. Em cada categoria, permita adicionar, editar, marcar e excluir itens de checklist.\n4. Permita detalhar cada tarefa com texto, anotação, ícone e duração opcional. Ao dividir as horas entre tarefas, mostre o total atribuído ao lado da cota.\n5. Os exemplos do pedido não devem virar conteúdo padrão.\n6. Inclua tarefas avulsas, inclusive sem horário. Uma tarefa semanal pode ficar sem dia definido e deve aparecer uma vez naquela semana, sem se repetir automaticamente.\n7. Salve cada planejamento por período e permita reabrir dias anteriores.\n8. Permita editar ou apagar o planejamento de um dia com confirmação antes de excluir. Preserve outros dias, cotas, compromissos fixos e histórico realizado.\n9. Ofereça **Imprimir hoje** e **Escolher data**, usando a data local atual ou o planejamento salvo para o dia escolhido. Nunca fixe a data do exemplo.\n10. Em **Imprimir semana**, selecione a semana e inclua as horas do organograma semanal por categoria, as tarefas e os itens sem data.\n11. Mostre na prévia, no PDF A4 e no papel as tarefas salvas, anotações, durações, ícones e caixas de seleção com o estado de conclusão. Garanta legibilidade em preto e branco.\n12. Nos compromissos fixos, permita definir início e fim de vigência e selecionar qualquer combinação de dias, de segunda a domingo.\n13. Na geração e nas impressões diária e semanal, inclua cada ocorrência fixa uma única vez, na data e no horário corretos. Respeite os dias escolhidos, a vigência e as exceções. Proteja os fixos contra remoção ou mudança de horário na revisão.",
+        "reason": ""
+      },
+      {
+        "id": "evidence_and_success",
+        "decision": "omit",
+        "content": "",
+        "reason": "A verificação final contém os critérios observáveis de comportamento e impressão."
+      },
+      {
+        "id": "output_contract",
+        "decision": "omit",
+        "content": "",
+        "reason": "O pedido define o comportamento do aplicativo e não estipula um formato adicional de resposta."
+      },
+      {
+        "id": "task_shape_routing",
+        "decision": "omit",
+        "content": "",
+        "reason": "Nenhuma ferramenta de implementação ou delegação foi solicitada nesta mudança."
+      },
+      {
+        "id": "final_verification",
+        "decision": "include",
+        "content": "**Verificação**\n\nConfira que salvar e reabrir mantém as tarefas, que regenerar horários preserva a checklist e que apagar um dia deixa os demais intactos. Compare prévia e PDF de um dia e de uma semana com tarefas avulsas e um compromisso dentro e fora da vigência.",
+        "reason": ""
+      }
+    ]
+  },
+  "must_preserve_constraints": [
+    "Não é, pelo gerar a quantidade de horas semanais mensais e diárias do organograma, ele somente coloca ali, gerar cronograma, o que você colocou no organograma, do que você colocou de horas por dia.",
+    "Depois de você gerar, colocar a quantidade de salvar a quantidade de horas por categoria, eu preciso que você faça outra unidade de planejamento colocando tudo que você colocou salvo no organograma.",
+    "Nessa nova aba do planejamento, ele criará uma nova checklist, então você poderá adicionar, colocar exatamente coisas que você tem que fazer no dia.",
+    "No sono você vai colocar, não, antes de dormir eu tenho que, como se fosse anotações, eu tenho que fazer uma janela de desaceleração pra mim dormir da melhor forma possível. Em estudo eu preciso estudar matemática, quantas tantas horas, física tantas horas, ler, fazer tal revisão. Na alimentação eu tenho tantas horas pra fazer isso. Então eu vou ter que comer isso, aquilo e aquela outra coisa, entende?",
+    "Então, por exemplo, na parte de sono, aqui é um exemplo, você não precisa colocar no final, né?",
+    "Então, por exemplo, vão ter semanas que eu vou ter que, por exemplo, ir ao banco e eu não tenho na semana agendado. Então, vai ter essa parte de tasks que eu tenho que fazer mini tasks, né, subcategorias, entre aspas, para eu colocar coisas a fazeres adicionais que às vezes não tem sempre",
+    "que vai ficar gravado todos os dias que eu fizer, né?",
+    "E salvo pra mim editar ou apagar determinado dia",
+    "Então eu também quero que você coloque a opção de eu colocar pra imprimir hoje, né, dia em dia que eu estou colocando e selecionar o dia de qual eu vou imprimir, né,",
+    "Bem como eu também irei poder imprimir o que eu coloquei que eu vou fazer na semana, né? Então, se eu coloquei ali no organograma semanal, então eu tenho tantas horas de tudo, tantas horas de sono, tantas horas de alimentação. Eu vou poder imprimir com essas tasks, né, essas outras tasks da semana para mim ter uma base do que eu tenho que fazer ao longo da semana.",
+    "Da mesma forma, ao gerar o PDF, no caso para imprimir, essas coisas que serão salvas, esses ícones que eu vou fazer também vai sair na impressão, né?",
+    "Então, no compromisso fixo tem que eu posso colocar o dia que vais e até o dia que acaba. E lá eu posso selecionar segunda, terça, quarta, quinta, sexta, isso seja fez, sábado e domingo, né?",
+    "Isso vai aparecer na geração, na impressão, os dias que eu selecionei no compromisso. Então, esse compromisso fixo, ele é fixo até mesmo na impressão"
+  ],
+  "constraint_map": [
+    {
+      "id": "constraint-1",
+      "source_text": "Não é, pelo gerar a quantidade de horas semanais mensais e diárias do organograma, ele somente coloca ali, gerar cronograma, o que você colocou no organograma, do que você colocou de horas por dia.",
+      "disposition": "semantic",
+      "compiled_text": "Permita escolher dia, semana ou mês. Respeite a duração real do período e o início de semana configurado.",
+      "compiled_section": "must_preserve_constraints"
+    },
+    {
+      "id": "constraint-2",
+      "source_text": "Depois de você gerar, colocar a quantidade de salvar a quantidade de horas por categoria, eu preciso que você faça outra unidade de planejamento colocando tudo que você colocou salvo no organograma.",
+      "disposition": "semantic",
+      "compiled_text": "Carregue todas as categorias e cotas salvas para o período escolhido, inclusive as que ainda não têm tarefas. Não exija redigitação nem transforme a cota em horas extras.",
+      "compiled_section": "must_preserve_constraints"
+    },
+    {
+      "id": "constraint-3",
+      "source_text": "Nessa nova aba do planejamento, ele criará uma nova checklist, então você poderá adicionar, colocar exatamente coisas que você tem que fazer no dia.",
+      "disposition": "semantic",
+      "compiled_text": "Em cada categoria, permita adicionar, editar, marcar e excluir itens de checklist.",
+      "compiled_section": "must_preserve_constraints"
+    },
+    {
+      "id": "constraint-4",
+      "source_text": "No sono você vai colocar, não, antes de dormir eu tenho que, como se fosse anotações, eu tenho que fazer uma janela de desaceleração pra mim dormir da melhor forma possível. Em estudo eu preciso estudar matemática, quantas tantas horas, física tantas horas, ler, fazer tal revisão. Na alimentação eu tenho tantas horas pra fazer isso. Então eu vou ter que comer isso, aquilo e aquela outra coisa, entende?",
+      "disposition": "semantic",
+      "compiled_text": "Permita detalhar cada tarefa com texto, anotação, ícone e duração opcional. Ao dividir as horas entre tarefas, mostre o total atribuído ao lado da cota.",
+      "compiled_section": "must_preserve_constraints"
+    },
+    {
+      "id": "constraint-5",
+      "source_text": "Então, por exemplo, na parte de sono, aqui é um exemplo, você não precisa colocar no final, né?",
+      "disposition": "semantic",
+      "compiled_text": "Os exemplos do pedido não devem virar conteúdo padrão.",
+      "compiled_section": "must_preserve_constraints"
+    },
+    {
+      "id": "constraint-6",
+      "source_text": "Então, por exemplo, vão ter semanas que eu vou ter que, por exemplo, ir ao banco e eu não tenho na semana agendado. Então, vai ter essa parte de tasks que eu tenho que fazer mini tasks, né, subcategorias, entre aspas, para eu colocar coisas a fazeres adicionais que às vezes não tem sempre",
+      "disposition": "semantic",
+      "compiled_text": "Inclua tarefas avulsas, inclusive sem horário. Uma tarefa semanal pode ficar sem dia definido e deve aparecer uma vez naquela semana, sem se repetir automaticamente.",
+      "compiled_section": "must_preserve_constraints"
+    },
+    {
+      "id": "constraint-7",
+      "source_text": "que vai ficar gravado todos os dias que eu fizer, né?",
+      "disposition": "semantic",
+      "compiled_text": "Salve cada planejamento por período e permita reabrir dias anteriores.",
+      "compiled_section": "must_preserve_constraints"
+    },
+    {
+      "id": "constraint-8",
+      "source_text": "E salvo pra mim editar ou apagar determinado dia",
+      "disposition": "semantic",
+      "compiled_text": "Permita editar ou apagar o planejamento de um dia com confirmação antes de excluir. Preserve outros dias, cotas, compromissos fixos e histórico realizado.",
+      "compiled_section": "must_preserve_constraints"
+    },
+    {
+      "id": "constraint-9",
+      "source_text": "Então eu também quero que você coloque a opção de eu colocar pra imprimir hoje, né, dia em dia que eu estou colocando e selecionar o dia de qual eu vou imprimir, né,",
+      "disposition": "semantic",
+      "compiled_text": "Ofereça **Imprimir hoje** e **Escolher data**, usando a data local atual ou o planejamento salvo para o dia escolhido. Nunca fixe a data do exemplo.",
+      "compiled_section": "must_preserve_constraints"
+    },
+    {
+      "id": "constraint-10",
+      "source_text": "Bem como eu também irei poder imprimir o que eu coloquei que eu vou fazer na semana, né? Então, se eu coloquei ali no organograma semanal, então eu tenho tantas horas de tudo, tantas horas de sono, tantas horas de alimentação. Eu vou poder imprimir com essas tasks, né, essas outras tasks da semana para mim ter uma base do que eu tenho que fazer ao longo da semana.",
+      "disposition": "semantic",
+      "compiled_text": "Em **Imprimir semana**, selecione a semana e inclua as horas do organograma semanal por categoria, as tarefas e os itens sem data.",
+      "compiled_section": "must_preserve_constraints"
+    },
+    {
+      "id": "constraint-11",
+      "source_text": "Da mesma forma, ao gerar o PDF, no caso para imprimir, essas coisas que serão salvas, esses ícones que eu vou fazer também vai sair na impressão, né?",
+      "disposition": "semantic",
+      "compiled_text": "Mostre na prévia, no PDF A4 e no papel as tarefas salvas, anotações, durações, ícones e caixas de seleção com o estado de conclusão. Garanta legibilidade em preto e branco.",
+      "compiled_section": "must_preserve_constraints"
+    },
+    {
+      "id": "constraint-12",
+      "source_text": "Então, no compromisso fixo tem que eu posso colocar o dia que vais e até o dia que acaba. E lá eu posso selecionar segunda, terça, quarta, quinta, sexta, isso seja fez, sábado e domingo, né?",
+      "disposition": "semantic",
+      "compiled_text": "Nos compromissos fixos, permita definir início e fim de vigência e selecionar qualquer combinação de dias, de segunda a domingo.",
+      "compiled_section": "must_preserve_constraints"
+    },
+    {
+      "id": "constraint-13",
+      "source_text": "Isso vai aparecer na geração, na impressão, os dias que eu selecionei no compromisso. Então, esse compromisso fixo, ele é fixo até mesmo na impressão",
+      "disposition": "semantic",
+      "compiled_text": "Na geração e nas impressões diária e semanal, inclua cada ocorrência fixa uma única vez, na data e no horário corretos. Respeite os dias escolhidos, a vigência e as exceções. Proteja os fixos contra remoção ou mudança de horário na revisão.",
+      "compiled_section": "must_preserve_constraints"
+    }
+  ],
+  "authorization_boundary": {
+    "local_reversible_execution": "allowed",
+    "external_actions": "gated",
+    "scope_expansion": "gated",
+    "gated_actions": [
+      "Autenticar ou publicar no GitHub",
+      "Transferir dados para fora do aparelho sem ação do usuário",
+      "Acrescentar funcionalidades fora do planejamento solicitado"
+    ],
+    "approval_evidence": [
+      {
+        "id": "approval-1",
+        "boundary": "local_reversible_execution",
+        "source_text": "Depois de você gerar, colocar a quantidade de salvar a quantidade de horas por categoria, eu preciso que você faça outra unidade de planejamento colocando tudo que você colocou salvo no organograma.",
+        "action_text": "eu preciso que você faça outra unidade de planejamento"
+      }
+    ]
+  },
+  "validation_plan": [
+    "Salvar cotas de um dia, uma semana e um mês e conferir se a aba exibe as categorias e os minutos do período certo.",
+    "Incluir tarefas com e sem duração, marcar um item, fechar e reabrir o programa. Confirmar a preservação das tarefas após regenerar o cronograma.",
+    "Cancelar e confirmar a exclusão de um único planejamento diário e verificar os dias vizinhos.",
+    "Comparar a prévia com os PDFs de hoje, de outro dia e da semana. Conferir ícones, marcações, notas, horas e tarefas avulsas sem duplicação.",
+    "Testar uma série fixa em dias selecionados, nos limites da vigência e em uma exceção cancelada. Confirmar que a revisão não move nem remove os fixos."
+  ]
+}

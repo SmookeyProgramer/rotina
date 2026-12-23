@@ -52,7 +52,7 @@ final class Cadastros extends Ui {
                 return;
             }
             AlertDialog.Builder mensagem = new AlertDialog.Builder(a).setTitle(t("COM_VINCULOS"))
-                    .setMessage(t("vinculos",c.nome,n[0],n[1],n[2])).setNegativeButton(t("cancelar"),null);
+                    .setMessage(t("vinculos",c.nome,n[0],n[1],n[2],n[3])).setNegativeButton(t("cancelar"),null);
             if (!c.arquivada) mensagem.setNeutralButton(t("arquivar"),(v,i) -> arquivar(c));
             if (d.categorias.values().stream().anyMatch(x -> !x.arquivada && x.id!=c.id)) {
                 mensagem.setPositiveButton(t("reatribuir"),(v,i) -> proteger(() -> {
@@ -110,6 +110,10 @@ final class Cadastros extends Ui {
                     DayOfWeek.of(primeiro.getSelectedItemPosition()+1));
             a.salvar(db -> db.salvarConfiguracao(config),db -> db.salvarConfiguracao(d.config));
         })));
+        Copias copias = new Copias(a);
+        adicionar(cartao(titulo(t("backup")), info(t("backupDica")),
+                principal(t("exportarBackup"), copias::exportar),
+                botao(t("importarBackup"), copias::importar)));
         adicionar(cartao(titulo(t("offline")),info(t("privacidade")),info(t("tema")),info(t("tocarlongo"))));
     }
 }

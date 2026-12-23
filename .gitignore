@@ -2,6 +2,8 @@
 **/build/
 out/
 target/
+windows/dist/
+mobile/dist/
 local.properties
 .idea/
 *.iml

@@ -39,15 +39,12 @@ public final class Regras {
         LocalDate primeiro = null;
         for (int delta = -1; delta <= 1; delta++) {
             if (a.id == b.id && delta <= 0) continue;
-            LocalDate inicio = b.desde.minusDays(delta);
-            if (inicio.isBefore(a.desde)) inicio = a.desde;
             Set<LocalDate> candidatos = new TreeSet<>(a.excecoes.keySet());
             for (LocalDate dia : b.excecoes.keySet()) candidatos.add(dia.minusDays(delta));
-            for (int d = 0; d < 7; d++) {
-                LocalDate dia = inicio.plusDays(d);
-                while (a.excecoes.containsKey(dia) || b.excecoes.containsKey(dia.plusDays(delta)))
-                    dia = dia.plusWeeks(1);
-                candidatos.add(dia);
+            int inicioB = b.padrao.inicio + delta * 1440;
+            if (a.padrao.inicio < inicioB + b.padrao.duracao && inicioB < a.padrao.inicio + a.padrao.duracao) {
+                LocalDate encontro = primeiroEncontro(a, b, delta, candidatos);
+                if (encontro != null) candidatos.add(encontro);
             }
             for (LocalDate dia : candidatos) {
                 Intervalo x = a.ocorrencia(dia);
@@ -60,5 +57,28 @@ public final class Regras {
             }
         }
         return primeiro;
+    }
+
+    /** Avança diretamente até a próxima ocorrência possível da série mais atrasada.
+     * Exceções são analisadas à parte porque podem alterar os horários. */
+    private static LocalDate primeiroEncontro(Compromisso a, Compromisso b, int delta, Set<LocalDate> excecoes) {
+        LocalDate inicio = b.desde.minusDays(delta);
+        if (inicio.isBefore(a.desde)) inicio = a.desde;
+        int x = a.repeticao.cicloEmDias(), y = b.repeticao.cicloEmDias();
+        long ciclo = (long) x * y;
+        LocalDate limite = ciclo == 0 ? null : inicio.plusDays(ciclo);
+        LocalDate dia = a.proximaPrevista(inicio);
+        while (dia != null && (limite == null || dia.isBefore(limite))) {
+            LocalDate outro = b.proximaPrevista(dia.plusDays(delta));
+            if (outro == null) return null;
+            LocalDate candidato = outro.minusDays(delta);
+            if (candidato.equals(dia)) {
+                if (!excecoes.contains(dia)) return dia;
+                candidato = dia.plusDays(1);
+                if (limite != null) limite = candidato.plusDays(ciclo);
+            }
+            dia = a.proximaPrevista(candidato);
+        }
+        return null;
     }
 }

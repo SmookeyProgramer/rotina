@@ -1,0 +1,526 @@
+use super::{
+    db::{Action::*, *},
+    generate::*,
+    model::*,
+    paper::*,
+    zones::*,
+};
+use anyhow::Result;
+use rusqlite::Connection;
+use std::{
+    fs,
+    path::PathBuf,
+    sync::atomic::{AtomicUsize, Ordering},
+};
+fn d() -> Day {
+    Day::from_ymd_opt(2028, 2, 29).unwrap()
+}
+#[test]
+fn generated_blocks_match_java() -> Result<()> {
+    let mut count = 0;
+    let mut data = load(&empty()?)?;
+    let night = data.cats.get_mut(&1).unwrap();
+    night.min = Some(60);
+    night.from = Some(1320);
+    night.to = Some(420);
+    let reading = data.cats.get_mut(&2).unwrap();
+    reading.min = Some(30);
+    reading.max = Some(90);
+    reading.from = Some(480);
+    reading.to = Some(780);
+    let mut fixed = series();
+    fixed.base = d();
+    fixed.start = d();
+    fixed.id = 1;
+    data.series.push(fixed);
+    data.gaps.push((d(), 600, 645));
+    for line in include_str!("../geracao-referencia.tsv").lines() {
+        let mut fields = line.splitn(4, ' ');
+        let k: usize = fields.next().unwrap().parse()?;
+        data.step = fields.next().unwrap().parse()?;
+        let mode: i32 = fields.next().unwrap().parse()?;
+        let p = Period::new(k, d(), 1);
+        let f = p.days();
+        data.plans = Map::from([(
+            p,
+            Map::from([
+                (1, (430 + mode * 10) * f),
+                (2, (105 + mode * 17) * f),
+                (3, (55 + mode * 10) * f),
+            ]),
+        )]);
+        let g = generate(&data, p, false)?;
+        let computed = g
+            .blocks
+            .iter()
+            .map(|b| format!("{},{},{},{}", b.cat, b.d, b.t, b.n))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let expected = fields.next().unwrap();
+        assert_eq!(
+            computed, expected,
+            "período {k} · passo {} · variação {mode}",
+            data.step
+        );
+        count += 1;
+    }
+    assert_eq!(count, 48);
+    Ok(())
+}
+fn p() -> Period {
+    Period::daily(d())
+}
+#[test]
+fn reject_changed_backup() -> Result<()> {
+    let dir = fixture();
+    let mut store = Store::new(&dir.join("local.db"))?;
+    let path = dir.join("copia.db");
+    store.run(&Export(path.clone()))?;
+    store.run(&Note(d(), "Mais recente".into()))?;
+    store.run(&Preview(path.clone()))?;
+    fs::write(&path, b"Incompleto")?;
+    assert!(store.run(&Restore).is_err());
+    assert_eq!(store.run(&Refresh)?.0.notes[&d()], "Mais recente");
+    Ok(())
+}
+#[test]
+fn repeated_series_update_and_stop() -> Result<()> {
+    let mut db = empty()?;
+    let mut s = series();
+    s.start = day(today(), 5);
+    s.base = s.start;
+    let data = run(&mut db, SaveSeries(s))?;
+    let mut s = data.series[0].clone();
+    s.every = 3;
+    s.exceptions.insert(month(s.start, 3), Some((780, 30)));
+    let data = run(&mut db, SaveSeries(s.clone()))?;
+    assert_eq!(data.series.len(), 1);
+    assert_eq!(data.series[0].on(month(s.start, 3)), Some((780, 30)));
+    assert_eq!(data.series[0].on(month(s.start, 2)), None);
+    assert!(run(&mut db, Stop(s))?.series.is_empty());
+    Ok(())
+}
+#[test]
+fn long_calendar_and_volume() -> Result<()> {
+    let mut db = empty()?;
+    let tx = db.transaction()?;
+    for i in 0..1460 {
+        tx.execute("INSERT INTO blocos(categoria_id,data_inicio,inicio_min,duracao_min,origem) VALUES(2,?,600,60,'MANUAL')",[day(d(),i)])?;
+    }
+    tx.commit()?;
+    let start = std::time::Instant::now();
+    let data = load(&db)?;
+    let b = data.projected(p());
+    assert_eq!(b.len(), 1);
+    println!(
+        "Leitura e projeção com 1460 blocos em {:?}",
+        start.elapsed()
+    );
+    Ok(())
+}
+fn fixture() -> PathBuf {
+    static SEQ: AtomicUsize = AtomicUsize::new(0);
+    let root = std::env::temp_dir().join(format!(
+        "RotinaRust-{}-{}-{}",
+        std::process::id(),
+        chrono::Local::now().timestamp_micros(),
+        SEQ.fetch_add(1, Ordering::Relaxed)
+    ));
+    fs::create_dir(&root).unwrap();
+    root
+}
+pub(crate) fn empty() -> Result<Connection> {
+    let mut db = Connection::open_in_memory()?;
+    db.execute_batch("PRAGMA foreign_keys=ON;")?;
+    super::db::migrate(&mut db, 3)?;
+    Ok(db)
+}
+fn run(db: &mut Connection, a: Action) -> Result<Data> {
+    let rev = revision(db)?;
+    apply(db, &a, rev)
+}
+fn task() -> super::model::Task {
+    super::model::Task {
+        id: 0,
+        p: p(),
+        day: Some(d()),
+        cat: 2,
+        title: "Exercícios".into(),
+        note: "Ação".into(),
+        icon: 2,
+        minutes: Some(45),
+        done: true,
+    }
+}
+fn series() -> Series {
+    let start = Day::from_ymd_opt(2027, 12, 31).unwrap();
+    Series {
+        id: 0,
+        cat: 3,
+        title: "Encontro".into(),
+        start,
+        base: start,
+        unit: 2,
+        every: 2,
+        end: None,
+        mask: 127,
+        t: 540,
+        n: 60,
+        exceptions: Map::new(),
+    }
+}
+#[test]
+fn calendar() {
+    assert_eq!(Period::new(2, d(), 1).cap(), 29 * 1440);
+    for (y, m, n) in [(2027, 2, 28), (2028, 2, 29), (2028, 4, 30), (2028, 12, 31)] {
+        assert_eq!(
+            Period::new(2, Day::from_ymd_opt(y, m, 1).unwrap(), 1).days(),
+            n
+        )
+    }
+    assert_eq!(week(d(), 7), day(d(), -2));
+    assert_eq!(week(d(), 1), day(d(), -1));
+    assert_eq!(number("1:30").unwrap(), 90);
+    assert!(number("2:70").is_err());
+    assert!(parse_day("29/02/2027").is_err());
+    assert!(minute("24:00").is_err());
+}
+#[test]
+fn crossing_midnight() {
+    let mut b = Block::new(1, d(), 1380, 180);
+    assert_eq!(b.minutes(p()), 60);
+    assert_eq!(b.minutes(Period::daily(day(d(), 1))), 120);
+    b.inform(89);
+    assert_eq!(b.actual_minutes(p()), 30);
+    assert_eq!(b.actual_minutes(Period::daily(day(d(), 1))), 59);
+    b.inform(0);
+    assert!(b.done());
+}
+#[test]
+fn daylight_saving_and_timezones() -> Result<()> {
+    let z = "America/New_York";
+    let a = Day::from_ymd_opt(2024, 3, 10).unwrap();
+    assert!(resolve(a, 150, z, 0).is_err());
+    assert_eq!(
+        parts(resolve(a, 90, z, 0)?, resolve(a, 210, z, 0)?, z)?[0].n,
+        60
+    );
+    let b = Day::from_ymd_opt(2024, 11, 3).unwrap();
+    assert!(resolve(b, 90, z, 0).is_err());
+    assert_eq!(
+        parts(resolve(b, 90, z, 1)?, resolve(b, 90, z, 2)?, z)?[0].n,
+        60
+    );
+    let v = parts(
+        resolve(d(), 1380, "America/Sao_Paulo", 0)?,
+        resolve(day(d(), 1), 240, "UTC", 0)?,
+        "America/Sao_Paulo",
+    )?;
+    assert_eq!(v.len(), 2);
+    assert_eq!(v[0].n + v[1].n, 120);
+    Ok(())
+}
+#[test]
+fn monthly_and_leap() {
+    let mut s = series();
+    assert_eq!(s.next(day(s.base, 1)), Some(d()));
+    assert!(s.on(month(s.base, 1)).is_none());
+    assert!(s.on(month(s.base, 4)).is_some());
+    assert!(s.on(month(s.base, 8)).is_some());
+    s.exceptions.insert(d(), None);
+    assert_eq!(s.upcoming(day(s.base, 1))[0], month(s.base, 4));
+    s.base = d();
+    s.start = d();
+    s.unit = 3;
+    s.every = 1;
+    s.exceptions.clear();
+    assert!(s.on(month(d(), 48)).is_some());
+    assert!(s.on(month(d(), 12)).is_some());
+}
+#[test]
+fn weekly_and_conflicts() {
+    let mut s = series();
+    s.base = week(d(), 7);
+    s.start = d();
+    s.unit = 1;
+    s.mask = 2 | 64;
+    s.end = Some(day(d(), 14));
+    assert!(s.on(d()).is_some());
+    assert!(s.on(day(d(), 7)).is_none());
+    assert!(s.on(day(d(), 12)).is_some());
+    assert!(s.on(day(d(), 14)).is_some());
+    assert!(s.on(day(d(), 28)).is_none());
+    let mut a = series();
+    let mut b = a.clone();
+    b.start = month(a.start, 1);
+    b.base = b.start;
+    b.every = 3;
+    b.exceptions.insert(month(a.base, 4), None);
+    assert_eq!(a.conflict(&b, false), Some(month(a.base, 10)));
+    assert_eq!(b.conflict(&a, false), Some(month(a.base, 10)));
+    a.unit = 0;
+    b.unit = 0;
+    a.every = 6;
+    b.every = 10;
+    b.start = day(a.start, 2);
+    b.base = b.start;
+    assert_eq!(a.conflict(&b, false), Some(day(a.start, 12)));
+    b.start = day(a.start, 1);
+    b.base = b.start;
+    assert!(a.conflict(&b, false).is_none());
+    a.t = 1380;
+    a.n = 120;
+    b.t = 45;
+    assert_eq!(a.conflict(&b, false), Some(b.start));
+}
+#[test]
+fn migrations_and_restore() -> Result<()> {
+    for v in [1, 2, 3] {
+        let dir = fixture();
+        let old = dir.join("old.db");
+        let mut src = Connection::open(&old)?;
+        super::db::migrate(&mut src, v)?;
+        src.execute("INSERT INTO anotacoes VALUES('2028-02-29','Histórico')", [])?;
+        src.execute(
+            "INSERT INTO compromissos_fixos VALUES(1,3,'Almoço',2,720,60,'2028-01-01',NULL)",
+            [],
+        )?;
+        if v > 1 {
+            src.execute("INSERT INTO tarefas VALUES (1,'DIA','2028-02-29',2,'2028-02-29','Teste','','ACAO',30,0)",[])?;
+        }
+        drop(src);
+        let backup = dir.join("copia.db");
+        fs::copy(&old, &backup)?;
+        let db = open(&old)?;
+        let data = load(&db)?;
+        assert_eq!(data.notes[&d()], "Histórico");
+        assert!(data.series[0].on(d()).is_some());
+        assert_eq!(data.tasks.len(), usize::from(v > 1));
+        let mut store = Store::new(&dir.join("store.db"))?;
+        store.run(&Preview(backup.clone()))?;
+        assert!(store.run(&Refresh)?.0.notes.is_empty());
+        let data = store.run(&Restore)?.0;
+        assert_eq!(data.notes[&d()], "Histórico");
+        let bad = Connection::open(&backup)?;
+        bad.execute_batch("CREATE TABLE extra (id INTEGER)")?;
+        drop(bad);
+        assert!(read_copy(&backup).is_err());
+    }
+    Ok(())
+}
+#[test]
+fn integrity_reassignment_and_undo() -> Result<()> {
+    let path = fixture().join("test.db");
+    let mut s = Store::new(&path)?;
+    s.run(&Plan(p(), Some(Map::from([(2, 60), (3, 20)]))))?;
+    s.run(&Action::Task(task()))?;
+    s.run(&Action::save(Block::new(2, d(), 60, 45)))?;
+    assert!(s.run(&RemoveCat(2, None)).is_err());
+    let data = s.run(&RemoveCat(2, Some(3)))?.0;
+    assert_eq!(data.plans[&p()][&3], 80);
+    assert_eq!(data.tasks[0].cat, 3);
+    assert_eq!(data.blocks[0].cat, 3);
+    let data = s.run(&Undo)?.0;
+    assert_eq!(data.tasks[0].cat, 2);
+    assert_eq!(data.plans[&p()][&2], 60);
+    let other = Connection::open(&path)?;
+    other.execute("UPDATE configuracoes SET granularidade_min=30", [])?;
+    assert!(s.run(&Clear(p())).is_err());
+    assert_eq!(s.run(&Refresh)?.0.tasks.len(), 1);
+    Ok(())
+}
+#[test]
+fn weekly_and_daily_tasks() -> Result<()> {
+    let mut db = empty()?;
+    let w = Period::new(1, d(), 1);
+    let mut t = task();
+    run(&mut db, Action::Task(t.clone()))?;
+    t.p = w;
+    t.day = None;
+    t.cat = 0;
+    t.minutes = None;
+    t.title = "Avulsa".into();
+    run(&mut db, Action::Task(t.clone()))?;
+    let data = run(&mut db, SaveSeries(series()))?;
+    for span in [p(), w] {
+        let blocks = data.projected(span);
+        let pages = layout(&data, span, &blocks, &draft(&data, span, &blocks))?;
+        let text = format!("{pages:?}");
+        assert_eq!(text.matches("Encontro").count(), 1);
+        assert_eq!(text.matches("Avulsa").count(), usize::from(span == w));
+        assert!(text.contains("Exercícios") && text.contains("Ação") && text.contains("[!]"));
+        assert!(pdf(&pages)?.starts_with(b"%PDF-1.4"));
+    }
+    let data = run(&mut db, Clear(p()))?;
+    assert_eq!(data.tasks.len(), 1);
+    assert_eq!(data.tasks[0].p, w);
+    assert_eq!(data.series.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn protected_print_and_splits() -> Result<()> {
+    let mut db = empty()?;
+    run(&mut db, SaveSeries(series()))?;
+    let b = Block::new(1, day(d(), -1), 1380, 120);
+    let data = run(&mut db, Action::save(b))?;
+    let blocks = data.projected(p());
+    let mut lines = draft(&data, p(), &blocks);
+    lines[0].to = "01:30".into();
+    let change = changes(&data, p(), &blocks, &lines)?;
+    assert_eq!(run(&mut db, change)?.blocks[0].n, 150);
+    lines[1].from = "08:30".into();
+    assert!(changes(&data, p(), &blocks, &lines).is_err());
+    lines.pop();
+    assert!(changes(&data, p(), &blocks, &lines).is_err());
+    Ok(())
+}
+#[test]
+fn generator_and_protections() -> Result<()> {
+    let mut db = empty()?;
+    let mut b = Block::new(2, d(), 480, 60);
+    b.inform(30);
+    run(&mut db, Action::save(b))?;
+    run(&mut db, Action::Task(task()))?;
+    run(&mut db, SaveSeries(series()))?;
+    run(&mut db, Plan(p(), Some(Map::from([(2, 150), (3, 60)]))))?;
+    let mut locked = Block::new(4, d(), 900, 30);
+    locked.locked = true;
+    let data = run(&mut db, Action::save(locked))?;
+    assert!(run(&mut db, Action::save(Block::new(1, d(), 570, 30))).is_err());
+    let g = generate(&data, p(), false)?;
+    assert_eq!(g.blocks, generate(&data, p(), false)?.blocks);
+    assert!(g.blocks.iter().any(|b| b.locked));
+    assert_eq!(g.blocks.iter().map(|b| b.n).sum::<i32>(), 240);
+    let data = run(&mut db, g.action)?;
+    let g = generate(&data, p(), true)?;
+    let data = run(&mut db, g.action)?;
+    assert_eq!(data.projected(p()).len(), 3);
+    assert_eq!(data.tasks.len(), 1);
+    assert!(data.blocks.iter().any(Block::done));
+    assert!(!data.blocks.iter().any(|b| b.locked));
+    let id = data
+        .blocks
+        .iter()
+        .find(|b| b.origin == "GERADO")
+        .unwrap()
+        .id;
+    let data = run(
+        &mut db,
+        Blocks {
+            delete: vec![id],
+            save: vec![],
+            reserve: true,
+            clear: None,
+        },
+    )?;
+    assert_eq!(data.gaps.len(), 1);
+    assert!(run(&mut db, Release(d(), data.gaps[0].1))?.gaps.is_empty());
+    Ok(())
+}
+#[test]
+fn quotas_limits_and_rounding() -> Result<()> {
+    let mut db = empty()?;
+    let mut data = load(&db)?;
+    assert!(generate(&data, p(), false).is_err());
+    assert!(run(&mut db, Plan(p(), Some(Map::from([(1, 1441)])))).is_err());
+    let w = Period::new(1, d(), 1);
+    data.plans.insert(w, Map::from([(1, 105), (2, 165)]));
+    data.step = 10;
+    assert_eq!(
+        quotas(&data, p(), &mut vec![])?,
+        Map::from([(1, 10), (2, 20)])
+    );
+    data.step = 15;
+    data.plans.insert(p(), Map::from([(2, 75)]));
+    let c = data.cats.get_mut(&2).unwrap();
+    c.min = Some(30);
+    c.max = Some(60);
+    c.from = Some(600);
+    c.to = Some(800);
+    let g = generate(&data, p(), false)?;
+    assert_eq!(g.blocks.len(), 2);
+    assert!(g
+        .blocks
+        .iter()
+        .all(|b| b.t >= 600 && b.t + b.n <= 800 && b.n >= 30 && b.n <= 60));
+    assert_eq!(g.free, 1365);
+    Ok(())
+}
+#[test]
+fn backup_roundtrip() -> Result<()> {
+    let mut db = empty()?;
+    run(&mut db, Action::Task(task()))?;
+    run(&mut db, SaveSeries(series()))?;
+    let p = fixture().join("backup.db");
+    export(&db, &p)?;
+    assert!(export(&db, &p).is_err());
+    let data = load(&read_copy(&p)?)?;
+    assert_eq!(data.series[0].every, 2);
+    assert_eq!(data.tasks[0].note, "Ação");
+    Ok(())
+}
+#[test]
+fn pages() -> Result<()> {
+    let mut data = load(&empty()?)?;
+    data.tasks = vec![task(); 125];
+    let pages = layout(&data, p(), &[], &[])?;
+    assert!(pages.len() > 5);
+    assert_eq!(
+        pages
+            .iter()
+            .flatten()
+            .filter(|i| matches!(i, Item::Box(..)))
+            .count(),
+        125
+    );
+    assert!(pdf(&pages)?.len() > 5000);
+    Ok(())
+}
+#[test]
+fn compatibility_fixture() -> Result<()> {
+    let isolated = fixture();
+    let generated = isolated.join("ensaio.db");
+    super::trial::sample(&generated, &isolated)?;
+    assert_eq!(load(&read_copy(&generated)?)?.tasks.len(), 2);
+    if let Some(dir) = std::env::var_os("ROTINA_AMOSTRAS").map(PathBuf::from) {
+        let path = dir.join("java.db");
+        let db = read_copy(&path)?;
+        let data = load(&db)?;
+        assert_eq!(data.tasks[0].title, "Português");
+        assert_eq!(data.series[0].every, 2);
+        export(&db, &isolated.join("rust.db"))?;
+        let original = dir.join("local.db");
+        let before = fs::read(&original)?;
+        let copy = read_copy(&original)?;
+        let d = load(&copy)?;
+        let _ = d.projected(Period::daily(today()));
+        assert_eq!(before, fs::read(&original)?);
+        // Testa separadamente o fluxo de abertura normal sobre outra cópia local.
+        let working = dir.join("abertura.db");
+        fs::copy(&original, &working)?;
+        let migrated = open(&working)?;
+        let restored = load(&migrated)?;
+        assert_eq!(
+            migrated.query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0))?,
+            3
+        );
+        assert!(
+            format!("{restored:?}") == format!("{d:?}"),
+            "Dados diferentes após migrar"
+        );
+        let safe = fs::read_dir(&dir)?.filter_map(|e| e.ok()).find(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .starts_with("antes-do-Rust-v")
+        });
+        if before[63] < 3 {
+            let backup = read_copy(&safe.expect("Cópia de segurança").path())?;
+            assert!(
+                format!("{:?}", load(&backup)?) == format!("{d:?}"),
+                "Cópia divergente"
+            );
+        }
+    }
+    Ok(())
+}

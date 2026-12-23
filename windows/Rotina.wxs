@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Rotina" Language="1046" Codepage="1252" Version="$(var.Versao)"
+           Manufacturer="Rotina" UpgradeCode="ac553999-edbb-4c75-b4e8-7bec663ecad0">
+    <Package InstallerVersion="500" Platform="x64" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited"/>
+    <MajorUpgrade DowngradeErrorMessage="Você já tem uma versão mais recente do Rotina."/>
+    <MediaTemplate EmbedCab="yes"/>
+    <Icon Id="Rotina.ico" SourceFile="resources\Rotina.ico"/>
+    <Property Id="ARPPRODUCTICON" Value="Rotina.ico"/>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+          <Directory Id="INSTALLDIR" Name="Rotina Desktop">
+            <Component Id="RotinaDesktop" Guid="24CB67CA-A813-4BA7-A5FF-FC060F2CDAA3" Win64="yes">
+              <File Id="RotinaExe" Name="Rotina.exe" Source="$(var.Binario)" />
+              <RegistryValue Root="HKCU" Key="Software\Rotina" Name="Versao" Type="string" Value="$(var.Versao)" KeyPath="yes"/>
+              <Shortcut Id="Menu" Directory="ProgramMenuFolder" Name="Rotina" Target="[#RotinaExe]" Icon="Rotina.ico" WorkingDirectory="INSTALLDIR"/>
+              <Shortcut Id="Atalho" Directory="DesktopFolder" Name="Rotina" Target="[#RotinaExe]" Icon="Rotina.ico" WorkingDirectory="INSTALLDIR"/>
+              <RemoveFolder Id="PastaRotina" Directory="INSTALLDIR" On="uninstall"/>
+            </Component>
+          </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder"/>
+      <Directory Id="DesktopFolder"/>
+    </Directory>
+    <Feature Id="Rotina" Title="Rotina" Level="1">
+      <ComponentRef Id="RotinaDesktop"/>
+    </Feature>
+  </Product>
+</Wix>

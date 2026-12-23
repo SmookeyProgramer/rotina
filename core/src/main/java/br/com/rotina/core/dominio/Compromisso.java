@@ -20,13 +20,23 @@ public final class Compromisso {
     public final int mascara;
     public final Horario padrao;
     public final LocalDate desde, ate;
+    public final Repeticao repeticao;
     /** Uma chave presente com valor nulo cancela a ocorrência. */
     public final Map<LocalDate, Horario> excecoes;
 
     public Compromisso(long id, long categoria, String titulo, int mascara, Horario padrao,
                        LocalDate desde, LocalDate ate, Map<LocalDate, Horario> excecoes) {
+        this(id, categoria, titulo, mascara, padrao, desde, ate, excecoes,
+                new Repeticao(Repeticao.Unidade.SEMANA, 1, desde));
+    }
+
+    public Compromisso(long id, long categoria, String titulo, int mascara, Horario padrao,
+                       LocalDate desde, LocalDate ate, Map<LocalDate, Horario> excecoes, Repeticao repeticao) {
+        this.repeticao = Objects.requireNonNull(repeticao);
+        if (repeticao.unidade != Repeticao.Unidade.SEMANA) mascara = 127;
         if (id <= 0 || categoria <= 0 || titulo.trim().isEmpty() || mascara < 1 || mascara > 127 ||
-                (ate != null && ate.isBefore(desde))) throw new IllegalArgumentException("FIXO_INVALIDO");
+                repeticao.referencia.isAfter(desde) || (ate != null && ate.isBefore(desde)))
+            throw new IllegalArgumentException("FIXO_INVALIDO");
         this.id = id;
         this.categoria = categoria;
         this.titulo = titulo;
@@ -40,8 +50,19 @@ public final class Compromisso {
     }
 
     public boolean previsto(LocalDate dia) {
-        int bit = 1 << (dia.getDayOfWeek().getValue() - 1);
-        return (mascara & bit) != 0 && !dia.isBefore(desde) && (ate == null || !dia.isAfter(ate));
+        return dia.equals(proximaPrevista(dia));
+    }
+
+    public LocalDate proximaPrevista(LocalDate aPartir) {
+        LocalDate dia = repeticao.proxima(aPartir.isBefore(desde) ? desde : aPartir, mascara);
+        return dia.getYear() > 9999 || (ate != null && dia.isAfter(ate)) ? null : dia;
+    }
+
+    public LocalDate proximaOcorrencia(LocalDate aPartir) {
+        LocalDate dia = proximaPrevista(aPartir);
+        while (dia != null && excecoes.containsKey(dia) && excecoes.get(dia) == null)
+            dia = proximaPrevista(dia.plusDays(1));
+        return dia;
     }
 
     public Intervalo ocorrencia(LocalDate dia) {

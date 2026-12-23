@@ -11,7 +11,13 @@ public final class Rascunho {
         public final long bloco;
         public final String categoria, tarefa;
         public final int inicio, fim;
+        public final boolean fixo, concluido;
         public Item(long bloco, String categoria, String tarefa, int inicio, int fim) {
+            this(bloco, categoria, tarefa, inicio, fim, false, false);
+        }
+        private Item(long bloco, String categoria, String tarefa, int inicio, int fim, boolean fixo, boolean concluido) {
+            this.fixo = fixo;
+            this.concluido = concluido;
             if (inicio < 0 || inicio >= fim || fim > 1440) throw new IllegalArgumentException("FAIXA_INVALIDA");
             this.bloco = bloco;
             this.categoria = Objects.requireNonNull(categoria);
@@ -35,18 +41,23 @@ public final class Rascunho {
             int inicio = Math.max(0, (int) (b.horario.de() - periodo.base()));
             Categoria categoria = categorias.get(b.categoria);
             if (categoria == null) throw new IllegalArgumentException("CATEGORIA_AUSENTE");
-            itens.add(new Item(b.id, categoria.nome, b.titulo, inicio, inicio + tempo));
+            itens.add(new Item(b.id, categoria.nome, b.titulo, inicio, inicio + tempo,
+                    b.origem == Bloco.Origem.FIXO, b.concluido()));
         }
     }
 
     public List<Item> itens() { return Collections.unmodifiableList(new ArrayList<>(itens)); }
-    public void remover(int indice) { itens.remove(indice); }
+    public void remover(int indice) {
+        if (itens.get(indice).fixo) throw new IllegalStateException("EDITAR_SERIE");
+        itens.remove(indice);
+    }
     public void editar(int indice, String tarefa, int inicio, int fim) {
         editar(indice, itens.get(indice).categoria, tarefa, inicio, fim);
     }
     public void editar(int indice, String categoria, String tarefa, int inicio, int fim) {
         Item item = itens.get(indice);
-        itens.set(indice, new Item(item.bloco, categoria, tarefa, inicio, fim));
+        if (item.fixo && (inicio != item.inicio || fim != item.fim)) throw new IllegalStateException("EDITAR_SERIE");
+        itens.set(indice, new Item(item.bloco, categoria, tarefa, inicio, fim, item.fixo, item.concluido));
     }
     public void mover(int de, int para) {
         if (para < 0 || para >= itens.size()) throw new IndexOutOfBoundsException();

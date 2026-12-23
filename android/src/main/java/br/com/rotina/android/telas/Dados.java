@@ -18,6 +18,9 @@ final class Dados {
     final Organograma plano;
     final Map<Long, Comparacao> comparacao;
     final String anotacao;
+    final ListaTarefas lista;
+    final List<Tarefa> paraImprimir;
+    final Map<LocalDate,String> notas;
     final long revisao;
 
     Dados(Banco banco, LocalDate data, Periodo.Tipo tipo, Tela tela) {
@@ -34,6 +37,10 @@ final class Dados {
         anotacao = tela == Tela.HOJE ? banco.anotacao(data) : "";
         series = tela == Tela.FIXOS ? banco.series() : entrada.fixos;
         revisao = banco.revisao();
+        lista = tela == Tela.CHECKLIST
+                ? new ListaTarefas(periodo, plano, categorias.values(), banco.tarefas(periodo)) : null;
+        paraImprimir = tela == Tela.IMPRIMIR ? banco.tarefasParaImprimir(periodo) : Collections.emptyList();
+        notas = tela == Tela.IMPRIMIR ? banco.notas(periodo) : Collections.emptyMap();
     }
 
     String nome(Bloco bloco) {

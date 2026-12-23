@@ -12,7 +12,7 @@ import static br.com.rotina.core.persistencia.Sql.Consulta.*;
 import static br.com.rotina.core.persistencia.Sql.Gravacao.*;
 
 /** Mapeamento das consultas do núcleo. Cada plataforma controla a conexão e as transações. */
-public abstract class BaseSqlite implements Repositorio, Repositorio.Sessao {
+public abstract class BaseSqlite implements Repositorio, Repositorio.Sessao, java.io.Closeable {
     public static final long NOVO = Long.MAX_VALUE;
 
     /** Colunas numeradas a partir de um, na ordem dos SELECTs compartilhados. */
@@ -30,6 +30,7 @@ public abstract class BaseSqlite implements Repositorio, Repositorio.Sessao {
     protected abstract <T> List<T> ler(String sql, Linha<T> funcao, Object... argumentos);
     protected abstract void executar(String sql, Object... argumentos);
     protected abstract long ultimoId();
+    protected abstract BaseSqlite abrirCopia(java.nio.file.Path caminho, boolean leitura) throws java.io.IOException;
 
     private void gravar(Sql.Gravacao comando, Object... args) { executar(comando.sql(), args); }
 
@@ -72,7 +73,7 @@ public abstract class BaseSqlite implements Repositorio, Repositorio.Sessao {
     }
 
     public int[] vinculos(long id) {
-        return ler(VINCULOS.sql, r -> new int[]{r.getInt(1), r.getInt(2), r.getInt(3)}, id, id, id).get(0);
+        return ler(VINCULOS.sql, r -> new int[]{r.getInt(1), r.getInt(2), r.getInt(3), r.getInt(4)}, id, id, id, id).get(0);
     }
 
     @Override public void excluirCategoriaSemVinculos(long id) {
@@ -89,6 +90,7 @@ public abstract class BaseSqlite implements Repositorio, Repositorio.Sessao {
         }
         gravar(REATRIBUIR_FIXOS, destino, origem);
         gravar(REATRIBUIR_BLOCOS, destino, origem);
+        executar("UPDATE tarefas SET categoria_id=? WHERE categoria_id=?", destino, origem);
     }
 
     private static final class Cota {
@@ -133,6 +135,51 @@ public abstract class BaseSqlite implements Repositorio, Repositorio.Sessao {
         if (!itens.isEmpty()) gravar(EXCLUIR_ORGANOGRAMA, itens.get(0).plano);
     }
 
+    private static final String TAREFAS = "SELECT id,tipo,inicio,categoria_id,dia,titulo,nota,icone,minutos,concluida FROM tarefas ";
+
+    private static Tarefa tarefa(Registro r) {
+        return new Tarefa(r.getLong(1), new Periodo(Periodo.Tipo.valueOf(r.getString(2)), LocalDate.parse(r.getString(3))),
+                r.getString(4) == null ? 0 : r.getLong(4), r.getString(5) == null ? null : LocalDate.parse(r.getString(5)),
+                r.getString(6), r.getString(7), Tarefa.Icone.valueOf(r.getString(8)), opcional(r, 9), r.getBoolean(10));
+    }
+
+    public List<Tarefa> tarefas(Periodo p) {
+        return ler(TAREFAS + "WHERE tipo=? AND inicio=? ORDER BY id", BaseSqlite::tarefa, p.tipo, p.inicio);
+    }
+
+    public List<Tarefa> tarefasParaImprimir(Periodo p) {
+        // A consulta única não duplica uma tarefa semanal que também tenha data.
+        return ler(TAREFAS + "WHERE (tipo=? AND inicio=?) OR (dia>=? AND dia<?) ORDER BY dia,id",
+                BaseSqlite::tarefa, p.tipo, p.inicio, p.inicio, p.fim());
+    }
+
+    public Map<LocalDate,String> notas(Periodo p) {
+        Map<LocalDate,String> resultado = new TreeMap<>();
+        ler(ANOTACOES.sql, r -> resultado.put(LocalDate.parse(r.getString(1)), r.getString(2)), p.inicio, p.fim());
+        return resultado;
+    }
+
+    public void salvarTarefa(Tarefa t) {
+        Long categoria = t.categoria == 0 ? null : t.categoria;
+        if (t.id == 0) {
+            executar("INSERT INTO tarefas(tipo,inicio,categoria_id,dia,titulo,nota,icone,minutos,concluida) " +
+                    "VALUES (?,?,?,?,?,?,?,?,?)", t.periodo.tipo, t.periodo.inicio, categoria, t.dia,
+                    t.titulo, t.nota, t.icone, t.minutos, t.concluida);
+        } else {
+            executar("UPDATE tarefas SET categoria_id=?,dia=?,titulo=?,nota=?,icone=?,minutos=?,concluida=? " +
+                    "WHERE id=? AND tipo=? AND inicio=?", categoria, t.dia, t.titulo, t.nota, t.icone, t.minutos,
+                    t.concluida, t.id, t.periodo.tipo, t.periodo.inicio);
+        }
+    }
+
+    public void excluirTarefa(Tarefa t) {
+        executar("DELETE FROM tarefas WHERE id=? AND tipo=? AND inicio=?", t.id, t.periodo.tipo, t.periodo.inicio);
+    }
+
+    public void apagarChecklistDiaria(LocalDate dia) {
+        executar("DELETE FROM tarefas WHERE tipo='DIA' AND inicio=?", dia);
+    }
+
     private static final LocalDate PRIMEIRO = LocalDate.of(1, 1, 1);
     private static final LocalDate ULTIMO = LocalDate.of(9999, 12, 31);
 
@@ -146,7 +193,9 @@ public abstract class BaseSqlite implements Repositorio, Repositorio.Sessao {
         return ler(FIXOS.sql, r -> new Compromisso(r.getLong(1), r.getLong(2), r.getString(3),
                 r.getInt(4), new Compromisso.Horario(r.getInt(5), r.getInt(6)), LocalDate.parse(r.getString(7)),
                 r.getString(8) == null ? null : LocalDate.parse(r.getString(8)),
-                excecoes.getOrDefault(r.getLong(1), Collections.emptyMap())), fim, desde);
+                excecoes.getOrDefault(r.getLong(1), Collections.emptyMap()),
+                new Repeticao(Repeticao.Unidade.valueOf(r.getString(9)), r.getInt(10),
+                        LocalDate.parse(r.getString(11)))), fim, desde);
     }
 
     public List<Compromisso> series() { return series(PRIMEIRO, ULTIMO); }
@@ -191,7 +240,12 @@ public abstract class BaseSqlite implements Repositorio, Repositorio.Sessao {
             limparOcorrencias(id, PRIMEIRO);
             gravar(EDITAR_FIXO, c.categoria, c.titulo, c.mascara, c.padrao.inicio, c.padrao.duracao, c.desde, c.ate, id);
             gravar(LIMPAR_EXCECOES, id);
+            executar("DELETE FROM repeticoes_fixas WHERE compromisso_id=?", id);
         }
+        Repeticao regra = c.repeticao;
+        if (regra.unidade != Repeticao.Unidade.SEMANA || regra.intervalo != 1)
+            executar("INSERT INTO repeticoes_fixas(compromisso_id,unidade,intervalo,referencia) VALUES (?,?,?,?)",
+                    id, regra.unidade, regra.intervalo, regra.referencia);
         c.excecoes.forEach((dia, h) -> excecao(id, dia, h));
     }
 

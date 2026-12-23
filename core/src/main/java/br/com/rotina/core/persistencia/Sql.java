@@ -6,7 +6,7 @@ import java.util.*;
 
 /** Recursos compartilhados pelos dois adaptadores. Um gatilho é um único comando. */
 public final class Sql {
-    public static final int VERSAO = 1;
+    public static final int VERSAO = 3;
     private Sql() { }
 
     private static String recurso(String nome) {

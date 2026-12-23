@@ -31,7 +31,9 @@ class PersistenciaTest {
         assertTrue(comandos.stream().noneMatch(c -> c.contains("COMMIT") || c.contains("PRAGMA user_version")));
         assertTrue(Sql.migracoes(1, 1).isEmpty());
         assertThrows(IllegalArgumentException.class, () -> Sql.migracoes(2, 1));
-        assertThrows(IllegalArgumentException.class, () -> Sql.migracoes(1, 2));
+        assertEquals(4, Sql.migracoes(1, 2).size());
+        assertEquals(1, Sql.migracoes(2, 3).size());
+        assertThrows(IllegalArgumentException.class, () -> Sql.migracoes(3, 4));
         for (Sql.Consulta consulta : Sql.Consulta.values()) assertTrue(consulta.sql.contains("SELECT"));
     }
 

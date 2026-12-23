@@ -8,9 +8,6 @@ pluginManagement {
 
 rootProject.name = 'rotina'
 include 'core'
-if (file('desktop/build.gradle').isFile()) {
-    include 'desktop'
-}
 if (providers.gradleProperty('comAndroid').orNull == 'true') {
     include 'android'
 }

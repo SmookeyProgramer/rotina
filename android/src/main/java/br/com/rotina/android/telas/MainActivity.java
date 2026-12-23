@@ -177,7 +177,7 @@ public final class MainActivity extends Activity {
     void ir(Tela alvo) {
         LocalDate data = alvo == HOJE ? LocalDate.now() : dia;
         Periodo.Tipo p = alvo == SEMANA ? Periodo.Tipo.SEMANA : alvo == MES ? Periodo.Tipo.MES :
-                alvo == HOJE || alvo == IMPRIMIR ? Periodo.Tipo.DIA : tipo;
+                alvo == HOJE || (alvo == IMPRIMIR && tipo != Periodo.Tipo.SEMANA) ? Periodo.Tipo.DIA : tipo;
         ir(alvo, data, p);
     }
 
@@ -213,7 +213,7 @@ public final class MainActivity extends Activity {
         raiz.titulo.setText(t(tela == HOJE && !dia.equals(LocalDate.now()) ? "dia" : tela.name()));
         if (desfazer != null) raiz.atalhos.addView(ui.botao(t("desfazer"), desfazer));
         boolean agenda = tela == HOJE || tela == SEMANA || tela == MES;
-        if (agenda || tela == IMPRIMIR || tela == ORGANOGRAMAS || tela == GERAR) {
+        if (agenda || tela == IMPRIMIR || tela == ORGANOGRAMAS || tela == GERAR || tela == CHECKLIST) {
             if (tela != IMPRIMIR) {
                 LinearLayout botoes = ui.linha();
                 for (Periodo.Tipo p : Periodo.Tipo.values()) {
@@ -231,12 +231,13 @@ public final class MainActivity extends Activity {
         nav("plano", R.drawable.ic_plano, tela == ORGANOGRAMAS, () -> ir(ORGANOGRAMAS));
         nav("gerar", R.drawable.ic_gerar, tela == GERAR, () -> ir(GERAR));
         nav("papel", R.drawable.ic_imprimir, tela == IMPRIMIR, () -> ir(IMPRIMIR));
-        nav("mais", R.drawable.ic_mais, tela == CATEGORIAS || tela == FIXOS || tela == AJUSTES, this::mais);
+        nav("mais", R.drawable.ic_mais, tela == CATEGORIAS || tela == FIXOS || tela == AJUSTES || tela == CHECKLIST, this::mais);
         ajustar(getResources().getConfiguration());
         switch (tela) {
             case HOJE: case SEMANA: case MES: new Calendario(this).mostrar(); break;
             case CATEGORIAS: case AJUSTES: new Cadastros(this).mostrar(); break;
             case FIXOS: new Fixos(this).mostrar(); break;
+            case CHECKLIST: new Tarefas(this).mostrar(); break;
             case ORGANOGRAMAS: case GERAR: new Orcamento(this).mostrar(); break;
             case IMPRIMIR: impressao = new Impressao(this); impressao.mostrar(); break;
         }
@@ -302,9 +303,20 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int pedido, int resultado, Intent intent) {
         super.onActivityResult(pedido, resultado, intent);
+        if (pedido == Copias.SALVAR || pedido == Copias.ABRIR) {
+            if (resultado == RESULT_OK && intent != null && intent.getData() != null)
+                new Copias(this).selecionado(pedido, intent.getData());
+            return;
+        }
         if (pedido != Impressao.SALVAR || resultado != RESULT_OK || intent == null) return;
         Uri destino = intent.getData();
         if (impressao != null && destino != null) impressao.exportar(destino);
         else aviso(t("PDF_ERRO"));
+    }
+
+    void restaurado() {
+        desfazer = null;
+        aviso(t("backupRestaurado"));
+        carregar(false);
     }
 }

@@ -1,4 +1,81 @@
-# Rotina · Validação da Etapa 0 e plano de testes
+# Rotina · Validação e plano de testes
+
+## Interface Memento Mori e Esto Vir
+
+O [plano de UX](UX.md) descreve as prioridades e as cores. Os ensaios usaram agendas fictícias. Os arquivos abaixo foram gerados localmente.
+
+| Plataforma | Imagens para conferência |
+|---|---|
+| Windows, janela inicial | [Agenda](windows/dist/0.4.0/ensaio-20261222-235030-651/Tela-00.png) · [Organogramas](windows/dist/0.4.0/ensaio-20261222-235030-651/Tela-04.png) · [Checklist](windows/dist/0.4.0/ensaio-20261222-235030-651/Tela-05.png) |
+| Windows, janela mínima | [Agenda](windows/dist/0.4.0/compacto-20261222-235101-071/Tela-00.png) · [Formulário](windows/dist/0.4.0/compacto-20261222-235101-071/Tela-10.png) · [Impressão](windows/dist/0.4.0/compacto-20261222-235101-071/Tela-08.png) |
+| Android, telefone simulado | [Agenda](mobile/dist/interface-api-34/agenda-360.png) · [Organogramas](mobile/dist/interface-api-34/horas-320.png) · [Checklist](mobile/dist/interface-api-34/tarefas-360.png) |
+| Android, telas largas simuladas | [Agenda](mobile/dist/interface-api-34/agenda-800.png) · [Compromisso fixo](mobile/dist/interface-api-34/fixo-840.png) |
+
+O Windows gerou 12 capturas em cada tamanho de janela, 1150 × 755 e 890 × 555 pontos. O comando de ensaio aceita `--ensaio "caminho-para-uma-pasta-nova" --compacto` para reproduzir o segundo tamanho. A tela de impressão manteve a página branca.
+
+O [teste Android](mobile/tests/InterfaceTest.java) usa o Robolectric e a biblioteca Rust local nas APIs 26 e 34. O fluxo passa pela criação de um bloco, mudança do período, edição de cotas, conclusão de uma tarefa, impressão, seleção da unidade de repetição e descarte de um formulário. Ele verifica controles em larguras de 320, 360, 600, 800 e 840 dp. A verificação compara os limites dos controles com as margens internas e mede os botões e campos de texto contra o mínimo de 48 dp.
+
+As capturas da API 34 usam a atividade e os controles do app com o tema base escuro do Android. Elas mostram o conteúdo da janela, sem as barras de sistema. A avaliação em dispositivo físico continua pendente.
+
+## Android 0.4.0 em Rust
+
+O [APK de ensaio](mobile/dist/Rotina-Android-Rust-0.4.0.apk) usa o mesmo identificador da versão 0.3.0. Os ensaios foram locais, com agendas sintéticas. A versão anterior e os dados pessoais ficaram preservados.
+
+### Ensaios no computador
+
+- Os 24 testes Rust da biblioteca móvel passaram. Os [testes do celular](mobile/src/flows.rs) percorrem as nove telas principais, salvam cotas, conferem o limite de horas, preenchem a checklist, simulam, regeneram e apagam um dia sem alterar as outras listas ou os horários.
+- Uma agenda do esquema 2 com a tabela `android_metadata` e uma anotação foi aberta pelo código do celular. O migrador criou uma cópia antes de atualizar a estrutura. A nota original continuou acessível após a migração.
+- Foram comparados o texto da prévia e o conteúdo dos PDFs. Uma tarefa semanal sem data apareceu uma vez na semana e ficou fora da folha do dia. O teste de uma série bimestral conferiu a primeira e a última ocorrência, um mês intermediário, uma exceção e uma data após o fim. A revisão rejeitou a remoção e a mudança de horário do compromisso protegido.
+- O [ensaio JNI](mobile/Testar-Ponte.ps1) usou a biblioteca Rust compilada para Windows e duas execuções da JVM. Ele verificou anotações, tarefas, acentos, cotas, PDF e a reabertura do banco. No caso de um símbolo ausente da fonte padrão, o Rust enviou as instruções de desenho para o Android. A renderização com as fontes do aparelho depende de teste em Android.
+- A suíte Windows passou nos 23 testes de lançamento, incluindo o de impressão virtual.
+
+### Conferência do pacote
+
+O [verificador](mobile/Verificar-Apk.ps1) confirmou que o APK de 4.268.792 bytes tem o mesmo pacote `br.com.rotina.android` e o mesmo certificado do APK 0.3.0 de ensaio. O código da versão subiu de 3 para 4. O Android mínimo é a API 26 e o alvo é a API 36. O manifesto não solicita permissões. O pacote passou na verificação de assinatura e no alinhamento ZIP.
+
+O verificador extraiu do APK as bibliotecas para `arm64-v8a`, `armeabi-v7a` e `x86_64`. Em todas, confirmou a arquitetura, a entrada JNI, o alinhamento ELF de 16 KiB e as dependências nativas. O código das telas Java da versão anterior ficou fora do DEX. Consulte o [relatório local com o SHA-256](mobile/dist/Verificacao.txt).
+
+### Conferências pendentes em aparelho
+
+Não houve instalação em celular ou emulador. Em um dispositivo de teste com uma agenda fictícia, conferir a atualização sobre a versão 0.3.0, a abertura sem conexão, os controles de toque e teclado, a rotação, a leitura por TalkBack, as fontes ampliadas, os diálogos do sistema e a volta do seletor de documentos. Na impressão, conferir a visualização de caracteres especiais, páginas selecionadas e a saída em papel. O pacote tem assinatura de desenvolvimento.
+
+## Windows 0.4.0 em Rust
+
+A suíte em [windows/src/tests.rs](windows/src/tests.rs), [app.rs](windows/src/app.rs), [edit.rs](windows/src/edit.rs) e [native.rs](windows/src/native.rs) passou nos 23 testes de lançamento com o driver Microsoft Print to PDF. O ensaio em [trial.rs](windows/src/trial.rs) gerou dois documentos A4 e doze capturas das dez telas, do formulário e da revisão adicional.
+
+- A comparação com o gerador Java usou [48 agendas de referência](windows/geracao-referencia.tsv). Os identificadores das categorias, as datas, os horários e as durações de todos os blocos coincidiram. Foram três tipos de período, quatro passos e quatro distribuições de cotas.
+- Foi testada a abertura de bancos dos esquemas 1, 2 e 3. Uma cópia local do esquema 2 foi migrada para o 3. Os dados lidos após a migração coincidiram com os da cópia de segurança. O arquivo original permaneceu intacto. Os testes opcionais com cópias externas usam a variável `ROTINA_AMOSTRAS` apontando para uma pasta de teste com `java.db` e `local.db`.
+- A versão anterior leu dois arquivos de ensaio produzidos pelo Rust. Houve verificação de troca de arquivo após a prévia de restauração e de alteração da agenda por outra conexão.
+- O ensaio incluiu intervalos diários, semanais, mensais e anuais, vigência, cancelamento e conflito futuro, horários de verão, blocos noturnos, cotas, reservas, tarefas, desfazer, rascunhos de impressão e paginação.
+- Os três testes em [app.rs](windows/src/app.rs) verificam a preservação de anotações e cotas ao mudar o calendário e desfazer, o tratamento das edições na transferência de categorias e o descarte seletivo ao salvar ou restaurar. A transferência de 60 para 90 minutos resultou em 150 minutos e preservou o rascunho de outra categoria.
+- O [verificador de pacotes](windows/Verificar-Pacotes.ps1) confirmou por SHA-256 que o ZIP e o MSI contêm o mesmo executável da distribuição portátil. A versão e os destinos dos atalhos do menu Iniciar e da área de trabalho foram conferidos no MSI. Tanto o portátil quanto o programa extraído pelo Windows Installer abriram com o PATH restrito às pastas do Windows. O relatório de cada ensaio inclui os hashes dos arquivos verificados.
+- A extração administrativa não testa a instalação, a criação efetiva de atalhos ou a desinstalação. A impressão em papel também não foi executada. O aviso ICE91 do WiX corresponde à instalação por usuário.
+
+Para repetir os ensaios no Windows, execute `& '.\windows\Compilar.ps1' -SemRede -Verificar`. Os resultados abaixo registram as versões históricas em Java.
+
+## Rotina 0.3.0 · Checklist e repetição por intervalo
+
+O [guia de uso](README.md) descreve a atualização, o backup e os novos controles. Os resultados da [Etapa 4](Etapa-4.md) referem-se à versão 0.1.0. O SDK 36 está instalado e foi usado na compilação offline.
+
+| Verificação | Resultado |
+|---|---|
+| Testes do projeto | 59 do núcleo, 20 com SQLite no Windows e 5 da lógica Android. Todos os 84 passaram, sem testes ignorados. |
+| Migração e backup | Bancos de teste dos esquemas 1 e 2 atualizados e restaurados no esquema 3. A repetição semanal antiga e as tarefas da versão 2 foram preservadas. |
+| Interface Windows | Duas execuções consecutivas do percurso das dez telas. Cadastro de tarefa e compromisso a cada dois meses, conferência das próximas datas e comparação dos textos da prévia com o modelo de impressão. |
+| PDF | Os dois exemplos em `desktop/build/reports/telas` foram renderizados e inspecionados. Cada um tem uma página A4. A reunião bimestral ocorre uma vez e a tarefa semanal sem data aparece apenas na semana. |
+| Android | Compilação offline, verificação das assinaturas de teste e lint com zero erros e cinco avisos. Há um aviso de dependência, dois de layout e dois de construtores de componentes visuais. |
+| Ensaios locais complementares | Seis cenários em Robolectric, API 34 simulada, separados da suíte Gradle. Incluem edição e exclusão da checklist, PDF semanal, um compromisso bimestral com mês intermediário livre e backup Windows → Android → Windows. |
+| Pacote Windows | Uma abertura com agenda de teste nova levou 5,187 s até o campo Anotações, acima da meta de 2,5 s. Pico de 185.294.848 bytes no processo da janela. O MSI foi gerado e teve a versão conferida, sem instalação. |
+
+Permanecem pendentes os testes com celular físico, impressão em papel e instalação pelo MSI. Não foram usados dados pessoais nos ensaios.
+
+### Como repetir a conferência
+
+1. Em uma agenda de teste, salve cotas de um dia e de uma semana. Crie uma tarefa diária com duração, anotação e ícone e outra semanal sem data. Marque a primeira e gere novamente os horários.
+2. Em **Compromissos fixos**, crie uma série em 31 de dezembro de 2027 a cada dois meses. Confira 29 de fevereiro e 30 de abril de 2028 e a ausência de uma ocorrência em janeiro. Cancele abril e confira 30 de junho. Altere só o horário mantendo o ciclo.
+3. Compare as prévias diária e semanal com os PDFs. Confirme que o compromisso aparece uma vez na data prevista e que seu horário está protegido. Verifique o estado das caixas e a tarefa sem dia definido.
+4. Cancele a exclusão da lista diária e reabra a tela. Depois confirme a exclusão e confira as tarefas de outros períodos, os fixos e o tempo realizado.
+5. Exporte uma cópia e restaure em outra agenda de teste. Confira as próximas datas da série, as exceções e as tarefas. Os testes integrados de banco estão em [ChecklistTest](desktop/src/test/java/br/com/rotina/desktop/sqlite/ChecklistTest.java) e os testes de calendário em [RepeticaoTest](core/src/test/java/br/com/rotina/core/RepeticaoTest.java).
 
 > As seções de planejamento registram o estado da Etapa 0 antes da implementação. Para executar os módulos, consultar os resultados atuais ou publicar a partir do Git já inicializado, siga o [README](README.md).
 
@@ -149,7 +226,7 @@ Na Etapa 2, execute os itens 1 a 7. Para reproduzir o ensaio automatizado em ses
 5. Dividir, duplicar, travar, editar e remover blocos. Regenerar e comparar com “Gerar do zero” → preservação e confirmação conforme a matriz.
 6. Concluir com tempo diferente do plano → Hoje, Semana e Mês concordam nas somas e diferenças.
 7. Abrir Ctrl+P, corrigir o rascunho e salvar PDF sem impressora → agenda intacta. Testar uma e duas folhas, impressão física quando disponível, cancelamento e aplicação explícita.
-8. Na Etapa 4, exportar, cancelar importação, testar cópia inválida e restaurar cópia válida → original preservado até a confirmação e valores equivalentes após reabertura.
+8. Em Ajustes, exportar, cancelar importação, testar cópia inválida e restaurar cópia válida → original preservado até a confirmação e valores equivalentes após reabertura.
 
 ### Android · Verificação da Etapa 3
 
@@ -176,7 +253,7 @@ Relatórios locais em `android/build/reports/testes-jvm/` e `android/build/repor
 5. Criar conflito entre fixos, resolver por exceção, travar e remover blocos → o relatório identifica a data e aplica a política de preservação.
 6. Marcar concluído com zero e depois informar um intervalo real cruzando a meia-noite → resumo correto por data e categoria.
 7. Imprimir só a segunda folha, cancelar e depois salvar o PDF pelo seletor local → páginas corretas, sem alterações no cronograma e sem pedido de acesso amplo.
-8. Na Etapa 4, importar a cópia de desktop após prévia. Exportar de volta, testar arquivo truncado e cancelar → restauração válida compatível e rejeição sem perda do banco local.
+8. Em Mais → Ajustes, importar a cópia de desktop após prévia. Exportar de volta, testar arquivo truncado e cancelar → restauração válida compatível e rejeição sem perda do banco local.
 
 ## 4. Metas e como medir
 
@@ -184,13 +261,13 @@ Repetir em versões de distribuição, sem depurador, anotando aparelho, sistema
 
 | Meta | Procedimento | Evidência atual |
 |---|---|---|
-| Desktop ≤ 2,5 s | Partir de processo encerrado. Medir do lançamento do pacote até a primeira tela Hoje com dados e controles ativos. Usar relógio externo e JFR para localizar atrasos. | Pendente |
+| Desktop ≤ 2,5 s | Partir de processo encerrado. Medir do lançamento do pacote até a primeira tela Hoje com dados e controles ativos. Usar relógio externo e JFR para localizar atrasos. | Acima da meta nas três partidas do pacote final |
 | Android ≤ 1,5 s em aparelho intermediário de 4 GB | Encerrar processo, usar `am start -W` e comparar o tempo inicial com o marcador da tela plenamente carregada. Repetir em aparelho físico. | Pendente |
-| Hoje ≤ 100 ms com 1.000 blocos | Medir de antes da consulta até o primeiro quadro com dados, incluindo ida e volta da thread gráfica. Separar consulta, montagem e pintura. Examinar quadros perdidos durante rolagem. | Pendente |
-| Mês < 300 ms | Cronometrar com `System.nanoTime` da entrada imutável à proposta com relatório. Medir 31 dias, passo 5 e 15, casos normal, saturado e fragmentado. | Pendente |
-| PDF de uma página < 500 ms | Medir modelo, quebra, serialização e fechamento de arquivo local, separando a espera pelo seletor ou impressora. | Pendente |
-| APK ≤ 8 MB | Medir o APK final assinado, com remoção de código não usado, em bytes. Repetir inspeção do manifesto e das dependências. | Pendente |
-| Android ≤ 120 MB, desktop ≤ 200 MB | Acompanhar PSS no Android e pico de memória residente no Windows durante agenda, geração e prévia. Verificar também memória nativa. | Pendente |
+| Hoje ≤ 100 ms com 1.000 blocos | Medir de antes da consulta até o primeiro quadro com dados, incluindo ida e volta da thread gráfica. Separar consulta, montagem e pintura. Examinar quadros perdidos durante rolagem. | Mediana de 195,93 ms com captura no desktop. Android pendente |
+| Mês < 300 ms | Cronometrar com `System.nanoTime` da entrada imutável à proposta com relatório. Medir 31 dias, passo 5 e 15, casos normal, saturado e fragmentado. | Maior p95 de 279,52 ms com C1 |
+| PDF de uma página < 500 ms | Medir modelo, quebra, serialização e fechamento de arquivo local, separando a espera pelo seletor ou impressora. | p95 de 4,57 ms com C1 |
+| APK ≤ 8 MB | Medir o APK assinado em bytes. Repetir inspeção do manifesto e das dependências. | Ensaio otimizado de 365.248 bytes e debug de 970.817 bytes |
+| Android ≤ 120 MB, desktop ≤ 200 MB | Acompanhar PSS no Android e pico de memória residente no Windows durante agenda, geração e prévia. Verificar também memória nativa. | 179,16 MB na abertura do Windows. Outros cenários pendentes |
 | Banco ≤ 8 MB na carga definida | Repetir o ensaio da seção 1 e medir o banco fechado após checkpoint. | **5,02 MB em SQLite local** |
 | Repouso sem trabalho periódico | Observar 10 minutos em primeiro plano sem interação e 10 minutos em segundo plano. Inspecionar tarefas, threads, CPU, alarmes, serviços e wakelocks atribuíveis ao aplicativo. | Pendente |
 

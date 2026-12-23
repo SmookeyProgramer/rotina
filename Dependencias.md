@@ -1,12 +1,36 @@
 # Rotina · Dependências
 
+## Android 0.4.0
+
+O [manifesto Cargo](mobile/Cargo.toml) e o [arquivo de versões](mobile/Cargo.lock) fixam a compilação do celular. A agenda, os cálculos e a diagramação de impressão usam os módulos Rust compartilhados com o desktop. No Android, `rusqlite` compila o SQLite incorporado. Os testes da JVM no Windows utilizam a biblioteca SQLite do sistema. A comunicação local com o Android usa `jni` e `serde_json`.
+
+O [script do APK](mobile/Compilar.ps1) usa o NDK r28c, JDK 17, SDK 36 e Build Tools 35.0.0. A interface faz a seleção de arquivos pelo [seletor de documentos do Android](https://developer.android.com/training/data-storage/shared/documents-files) e a impressão pelo [serviço de impressão](https://developer.android.com/training/printing/custom-docs). O empacotamento verifica o [alinhamento das bibliotecas nativas](https://developer.android.com/guide/practices/page-sizes). O aplicativo dispensa serviços remotos. Os módulos Java anteriores ficam fora do APK em Rust.
+
+O [ensaio de interface](mobile/Testar-Interface.ps1) roda com JUnit 4.13.2 e Robolectric 4.13 nas APIs 26 e 34. A opção `-Capturas` usa a renderização nativa da API 34. O script mantém os arquivos de teste em `%LOCALAPPDATA%\RotinaDev\mobile\qa`. Essas bibliotecas ficam fora do APK.
+
+## Desktop Windows 0.4.0
+
+O [manifesto Cargo](windows/Cargo.toml) declara as dependências e o [arquivo de versões](windows/Cargo.lock) fixa o conjunto compilado. A compilação local usou Rust GNU x64, o montador GNU e as DLLs do sistema. O WiX 3 gera o MSI opcional.
+
+| Componente | Uso |
+|---|---|
+| eframe e egui | Interface em Rust, teclado, acessibilidade e desenho OpenGL. |
+| rusqlite | Consultas, transações e backup com `winsqlite3.dll` do Windows. |
+| chrono, chrono-tz e iana-time-zone | Datas locais, fusos e transições de horário de verão. |
+| windows-sys | Diálogos de arquivo, impressoras e desenho GDI. |
+| unicode-normalization | Normalização de nomes de categorias. |
+| anyhow | Propagação e contexto de erros. |
+| png | Capturas de tela do ensaio local. |
+
+O programa não usa servidor nem baixa recursos ao abrir. O executável de lançamento tem cerca de 12,1 MB. Abaixo estão as dependências históricas da implementação Java.
+
 [Voltar à Etapa 0](Etapa-0.md) · Seção E · Dependências de execução dos três módulos
 
 O núcleo em produção usa **zero bibliotecas externas**. A interface e o acesso ao banco ficam nos adaptadores. O download de dependências acontece no build. Os arquivos da aplicação ficam disponíveis localmente desde a primeira abertura.
 
 ## O que foi verificado
 
-Os links dos artefatos apontam aos POMs dos repositórios oficiais. Em 22/12/2026, comparei os metadados com os JARs e AARs resolvidos. Valores em kB e MB decimais, arredondados. Os JARs JavaFX usam o classificador `win`. Os totais são somas dos arquivos selecionados, antes de empacotar, remover código ou incluir o runtime Java. Os tamanhos finais de distribuição serão medidos na Etapa 4.
+Os links dos artefatos apontam aos POMs dos repositórios oficiais. Em 22/12/2026, comparei os metadados com os JARs e AARs resolvidos. Valores em kB e MB decimais, arredondados. Os JARs JavaFX usam o classificador `win`. Os totais são somas dos arquivos selecionados, antes de empacotar, remover código ou incluir o runtime Java. Os tamanhos dos pacotes estão na [Etapa 4](Etapa-4.md).
 
 | Grupo | Arquivos consultados | Soma |
 |---|---:|---:|
@@ -44,6 +68,19 @@ O Android usa uma `Activity` da plataforma com Views XML, estados de tela própr
 | [versionedparcelable](https://dl.google.com/dl/android/maven2/androidx/versionedparcelable/versionedparcelable/1.1.0/versionedparcelable-1.1.0.pom) | 1.1.0 | 31 kB | Serialização versionada usada pelo Core. O Parcelable nativo tem outro contrato. |
 
 **Escolha do RecyclerView**. A restrição a Kotlin abrange a biblioteca padrão dentro do APK. A [versão 1.2.1](https://developer.android.com/jetpack/androidx/releases/recyclerview#1.2.1) tem um grafo pequeno sem Kotlin. A [1.3.2](https://dl.google.com/dl/android/maven2/androidx/recyclerview/recyclerview/1.3.2/recyclerview-1.3.2.pom) inclui [poolingcontainer 1.0.0](https://dl.google.com/dl/android/maven2/androidx/customview/customview-poolingcontainer/1.0.0/customview-poolingcontainer-1.0.0.pom), que declara `core-ktx` e `kotlin-stdlib`. A versão adotada abre mão de correções posteriores. Verificar rolagem, acessibilidade e restauração de estado nos aparelhos de destino.
+
+### Ferramentas da Etapa 4
+
+Backup e restauração usam as APIs de arquivo do Java 17, SQLite já presente nos adaptadores e o seletor de documentos do Android. Nenhuma biblioteca foi acrescentada ao aplicativo para esta etapa. Consulte [pacotes e medições](Etapa-4.md).
+
+| Ferramenta | Versão | Tamanho do download | Finalidade e alternativa |
+|---|---|---:|---|
+| jpackage e jlink | Corretto 17.0.21.1 | Incluídos no JDK | Incluem um runtime reduzido na pasta portátil. A distribuição Gradle precisaria de um JDK instalado. |
+| [WiX Toolset](https://github.com/wixtoolset/wix3/releases/tag/wix3141rtm) | 3.14.1 | 41,30 MB | O jpackage usa candle e light para o MSI. A distribuição portátil dispensa WiX. |
+| Android Command-line Tools para Windows | 24.0 | 148,41 MB | Instalação e administração do SDK pelo terminal. Pode-se usar o Android Studio com SDK Manager. |
+| Android SDK Platform | 36 rev. 2 | 65,88 MB | API e recursos de compilação. A simulação anterior não substitui a plataforma do build. |
+| Android Build Tools | 35.0.0 | 59,88 MB | Processamento, inspeção e assinatura dos APKs. O compilador Java não monta o pacote Android. |
+| Platform Tools | 37.0.3 | 8,19 MB | ADB permite instalar, iniciar e medir. A instalação manual não oferece os diagnósticos do ADB. |
 
 ### Ferramentas do ensaio da Etapa 3
 

@@ -1,0 +1,192 @@
+use crate::model::{date, day, month, today, Period};
+use crate::session::Session;
+use anyhow::Result;
+use serde_json::json;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn exercise(run: impl FnOnce(&mut Session, &std::path::Path) -> Result<()>) -> Result<()> {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let root = std::env::temp_dir().join(format!(
+        "rotina-android-{}-{}",
+        chrono::Local::now().timestamp_micros(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let cache = root.join("cache");
+    let mut app = Session::open(&root.join("data/rotina.db"), &cache)?;
+    let result = run(&mut app, &cache);
+    drop(app);
+    std::fs::remove_dir_all(root)?;
+    result
+}
+
+#[test]
+fn quotas_generation_and_checklist_are_independent() -> Result<()> {
+    exercise(|s, _| {
+        s.event("tab:1", &json!({}))?;
+        let quotas = json!({"q1":"8:00","q2":"1:30"});
+        let m = s.event("measure", &quotas)?;
+        assert_eq!(m["sum"], 570);
+        assert_eq!(m["valid"], true);
+        assert_eq!(s.event("measure", &json!({"q1":"25:00"}))?["valid"], false);
+        assert!(s.event("plan", &json!({"q1":"25:00"})).is_err());
+        s.event("plan", &quotas)?;
+        s.event("tab:2", &json!({}))?;
+        s.event("newtask:2", &json!({}))?;
+        s.event(
+            "save",
+            &json!({"name":"Leitura","duration":"45","note":"Texto","icon":3,"cat":2}),
+        )?;
+        assert!(s.data.blocks.is_empty());
+        let id = s.data.tasks[0].id;
+        s.event(&format!("tick:{id}"), &json!({}))?;
+        s.event("tab:6", &json!({}))?;
+        for reset in [false, true] {
+            s.event("simulate", &json!({"zero":reset}))?;
+            assert!(s.event("apply", &json!({}))?["confirm"].is_string());
+            s.event("confirm", &json!({}))?;
+            assert!(!s.data.blocks.is_empty());
+            assert_eq!(s.data.tasks.len(), 1);
+            assert!(s.data.tasks[0].done);
+            assert_eq!(s.data.plans[&s.period()][&2], 90);
+        }
+        s.event("tab:2", &json!({}))?;
+        s.event("next", &json!({}))?;
+        s.event("newtask:0", &json!({}))?;
+        s.event("save", &json!({"name":"Avulsa","cat":0}))?;
+        s.event("prev", &json!({}))?;
+        assert!(s.event("clear", &json!({}))?["confirm"].is_string());
+        assert_eq!(s.data.tasks.len(), 2);
+        s.event("confirm", &json!({}))?;
+        assert_eq!(s.data.tasks[0].title, "Avulsa");
+        assert_eq!(s.data.tasks.len(), 1);
+        assert!(!s.data.blocks.is_empty());
+        assert_eq!(s.data.plans[&s.period()][&1], 480);
+        Ok(())
+    })
+}
+#[test]
+fn interval_exception_and_print_protections() -> Result<()> {
+    exercise(|s, cache| {
+        let base = day(today(), 2);
+        let last = month(base, 4);
+        s.event("tab:3", &json!({}))?;
+        s.event("newseries", &json!({}))?;
+        let v = json!({"name":"Encontro","date":date(base),"until":date(last),"cat":1,
+            "start":"10:00","end":"11:00","unit":2,"duration":"2","cancel":true,"exdate":date(month(base,2))});
+        s.event("except", &v)?;
+        s.event("save", &v)?;
+        for (day, count) in [
+            (base, 1),
+            (month(base, 1), 0),
+            (month(base, 2), 0),
+            (last, 1),
+            (month(base, 6), 0),
+        ] {
+            s.event(&format!("date:{}", date(day)), &json!({}))?;
+            let print = s.event("tab:7", &json!({}))?.to_string();
+            assert_eq!(print.matches("Encontro").count(), count);
+            let out = s.event("pdf", &json!({}))?;
+            let bytes = std::fs::read(cache.join(out["name"].as_str().unwrap()))?;
+            assert_eq!(
+                String::from_utf8(bytes)?
+                    .matches("456E636F6E74726F")
+                    .count(),
+                count
+            );
+        }
+        s.event(&format!("date:{}", date(base)), &json!({}))?;
+        s.event("review", &json!({}))?;
+        assert!(s.event("omit:0", &json!({})).is_err());
+        assert!(s.event("apply_print", &json!({"start0":"09:00"})).is_err());
+        Ok(())
+    })
+}
+#[test]
+fn weekly_and_daily_exports_and_restore() -> Result<()> {
+    exercise(|s, cache| {
+        s.event("tab:1", &json!({}))?;
+        s.event("period:1", &json!({}))?;
+        s.event("plan", &json!({"q2":"6:00"}))?;
+        s.event("tab:2", &json!({}))?;
+        s.event("newtask:0", &json!({}))?;
+        s.event(
+            "save",
+            &json!({"name":"Avulsa","note":"Comprovante","cat":0,"icon":2}),
+        )?;
+        let weekly = s.event("tab:7", &json!({}))?.to_string();
+        assert_eq!(weekly.matches("Avulsa").count(), 1);
+        assert!(weekly.contains("[!]") && weekly.contains("Comprovante") && weekly.contains("6h"));
+        let output = s.event("pdf", &json!({}))?;
+        let pdf = std::fs::read_to_string(cache.join(output["name"].as_str().unwrap()))?;
+        assert_eq!(pdf.matches("4176756C7361").count(), 1);
+        let daily = s.event("period:0", &json!({}))?.to_string();
+        assert!(!daily.contains("Avulsa"));
+        s.event("next", &json!({}))?;
+        let selected = s.date;
+        assert!(s.event("print_today", &json!({}))?["name"]
+            .as_str()
+            .unwrap()
+            .contains(&today().to_string()));
+        assert_eq!(s.date, selected);
+        let copy = s.event("backup", &json!({}))?;
+        std::fs::copy(
+            cache.join(copy["name"].as_str().unwrap()),
+            cache.join("entrada.db"),
+        )?;
+        s.event("notes", &json!({"notes":"Após backup"}))?;
+        let result = s.event("preview", &json!({}))?;
+        assert!(result["confirm"].is_string() && s.data.notes.contains_key(&selected));
+        s.event("confirm", &json!({}))?;
+        assert!(!s.data.notes.contains_key(&selected));
+        assert_eq!(s.data.tasks.len(), 1);
+        Ok(())
+    })
+}
+#[test]
+fn android_legacy_schema_with_locale_metadata() -> Result<()> {
+    let root = std::env::temp_dir().join(format!(
+        "rotina-v2-{}",
+        chrono::Local::now().timestamp_micros()
+    ));
+    std::fs::create_dir(&root)?;
+    let file = root.join("rotina.db");
+    {
+        let mut db = rusqlite::Connection::open(&file)?;
+        crate::db::migrate(&mut db, 2)?;
+        db.execute_batch("CREATE TABLE android_metadata (locale TEXT);INSERT INTO android_metadata VALUES ('pt_BR');")?;
+        db.execute(
+            "INSERT INTO anotacoes VALUES(?,?)",
+            rusqlite::params![today(), "Histórico"],
+        )?;
+    }
+    let mut app = Session::open(&file, &root.join("cache"))?;
+    assert_eq!(app.data.notes[&today()], "Histórico");
+    assert!(std::fs::read_dir(&root)?.flatten().any(|f| f
+        .file_name()
+        .to_string_lossy()
+        .starts_with("antes-do-Rust-v2-")));
+    app.event("new", &json!({}))?;
+    app.event(
+        "save",
+        &json!({"name":"Teste","cat":0,"date":date(today()),"start":"08:00","end":"09:00"}),
+    )?;
+    assert_eq!(app.data.projected(Period::daily(today())).len(), 1);
+    drop(app);
+    std::fs::remove_dir_all(root)?;
+    Ok(())
+}
+#[test]
+fn home() -> Result<()> {
+    let root = std::env::temp_dir().join(format!(
+        "rotina-views-{}",
+        chrono::Local::now().timestamp_micros()
+    ));
+    let mut app = Session::open(&root.join("data/rotina.db"), &root.join("cache"))?;
+    for t in 0..=8 {
+        let view = app.event(&format!("tab:{t}"), &json!({}))?;
+        assert!(!view["items"].as_array().unwrap().is_empty());
+    }
+    drop(app);
+    std::fs::remove_dir_all(root)?;
+    Ok(())
+}

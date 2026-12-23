@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Rotina" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#D5B57C</item>
+        <item name="android:colorControlActivated">#D5B57C</item>
+        <item name="android:colorPrimary">#1B1B1C</item>
+        <item name="android:colorPrimaryDark">#0F0F10</item>
+        <item name="android:colorBackground">#0F0F10</item>
+        <item name="android:windowBackground">#0F0F10</item>
+        <item name="android:statusBarColor">#0F0F10</item>
+        <item name="android:navigationBarColor">#141415</item>
+        <item name="android:textColorPrimary">#F4EFE3</item>
+        <item name="android:textColorSecondary">#B7B3AB</item>
+        <item name="android:alertDialogTheme">@style/RotinaDialog</item>
+    </style>
+    <style name="RotinaDialog" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#D5B57C</item>
+        <item name="android:colorBackground">#1B1B1C</item>
+        <item name="android:textColorPrimary">#F4EFE3</item>
+    </style>
+</resources>

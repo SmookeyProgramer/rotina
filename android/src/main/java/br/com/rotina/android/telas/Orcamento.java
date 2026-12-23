@@ -69,6 +69,7 @@ final class Orcamento extends Ui {
         adicionar(botao(t("copiarDe"), () -> escolherData(d.periodo.inicio.minusDays(1), this::copiar)));
         if (d.plano!=null) adicionar(botao(t("excluir"), () -> confirmar(t("excluirPlano"),
                 () -> a.salvar(db -> db.excluirPlano(d.periodo),db -> db.salvarOrganograma(d.plano)))));
+        adicionar(botao(t("CHECKLIST"), () -> a.ir(CHECKLIST)));
         adicionar(botao(t("GERAR"), () -> a.ir(GERAR)));
     }
     private void editar(Categoria c, int min) {

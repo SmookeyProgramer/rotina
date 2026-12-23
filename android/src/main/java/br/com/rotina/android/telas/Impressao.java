@@ -25,7 +25,7 @@ final class Impressao extends Ui {
     static final int SALVAR = 104;
     private final Dados d;
     private final Rascunho rascunho;
-    private final Checklist layout;
+    private final boolean semanal;
     private List<Pagina> paginas = Collections.emptyList();
     private List<Pagina> paraExportar;
     private int pagina;
@@ -34,21 +34,27 @@ final class Impressao extends Ui {
         super(app);
         d = a.d;
         rascunho = new Rascunho(a.dia,d.blocos,d.categorias);
-        layout = new Checklist("»",t("anotacoes"),t("resumo"));
+        semanal = d.periodo.tipo == Periodo.Tipo.SEMANA;
     }
 
     void mostrar() {
         a.itens.clear();
         a.raiz.acoes.removeAllViews();
         try {
-            paginas = layout.paginar(rascunho);
+            paginas = new PlanejamentoImpresso(this::t).montar(d.periodo, d.plano, d.categorias, d.blocos,
+                    rascunho, d.paraImprimir, d.notas);
             pagina = Math.min(pagina,paginas.size()-1);
         } catch (IllegalArgumentException e) {
             paginas = Collections.emptyList();
             adicionar(alerta(t("FORA_WINANSI")));
         }
-        adicionar(cartao(titulo(t("rascunho")),info(t("somente")),info(d.plano==null?t("semOrcamento"):
-                t("totalPlano",tempo(1440-d.plano.livre),tempo(d.plano.livre)))));
+        adicionar(partes(botao(t("hojeImpressao"), () -> a.ir(IMPRIMIR,LocalDate.now(),Periodo.Tipo.DIA)),
+                botao(t("dataImpressao"), () -> escolherData(a.dia, data -> a.ir(IMPRIMIR,data,Periodo.Tipo.DIA))),
+                botao(t("semanaImpressao"), () -> escolherData(a.dia, data -> a.ir(IMPRIMIR,data,Periodo.Tipo.SEMANA)))));
+        adicionar(cartao(titulo(t(semanal ? "semanaImpressao" : "rascunho")),
+                info(t(semanal ? "semanaDica" : "somente")), info(t("itensImpressao", d.paraImprimir.size())),
+                info(d.plano==null?t("semCotaFolha"):
+                t("totalPlano",tempo(d.periodo.minutos()-d.plano.livre),tempo(d.plano.livre)))));
         if (!paginas.isEmpty()) {
             Folha previa = new Folha(a,paginas.get(pagina));
             previa.setContentDescription(t("previaAcessivel"));
@@ -61,6 +67,7 @@ final class Impressao extends Ui {
             adicionar(cartao(linha(anterior,flex(botao(t("pagina",pagina+1,paginas.size()),this::ampliar)),proxima),previa));
             a.raiz.acoes.addView(partes(botao(t("imprimir"),this::imprimir),principal(t("salvarPdf"),this::selecionar)));
         }
+        if (semanal) return;
         if (a.alterado) adicionar(botao(t("aplicarProposta"),this::aplicar));
         List<Rascunho.Item> itens = rascunho.itens();
         if (itens.isEmpty()) adicionar(info(t("semBlocos")));
@@ -73,12 +80,15 @@ final class Impressao extends Ui {
                 descer.setContentDescription(t("descer"));
                 subir.setEnabled(i>0);
                 descer.setEnabled(i+1<itens.size());
-                return cartao(titulo(item.categoria),info(hora(item.inicio)+" – "+hora(item.fim)),info(item.tarefa),
+                Button remover = botao(t("remover"), () -> confirmar(t("removerRascunho"), () -> {
+                    rascunho.remover(i);
+                    atualizar();
+                }));
+                remover.setEnabled(!item.fixo);
+                return cartao(titulo(item.categoria + (item.fixo ? " · " + t("fixo") : "")),
+                        info(hora(item.inicio)+" – "+hora(item.fim)),info(item.tarefa),
                         linha(subir,descer,flex(botao(t("editar"), () -> editar(i,item))),
-                                flex(botao(t("remover"), () -> confirmar(t("removerRascunho"), () -> {
-                                    rascunho.remover(i);
-                                    atualizar();
-                                })))));
+                                flex(remover)));
             });
         }
     }
@@ -112,6 +122,8 @@ final class Impressao extends Ui {
         EditText categoria = f.entrada(t("nomeImpresso"),item.categoria);
         EditText de = f.horaCampo(t("inicio"),hora(item.inicio));
         EditText ate = f.horaCampo(t("fim"),hora(item.fim));
+        de.setEnabled(!item.fixo);
+        ate.setEnabled(!item.fixo);
         f.abrir(t("aplicar"), () -> {
             String cat = Checklist.validar(valor(categoria));
             if (cat.isEmpty()) throw new IllegalArgumentException("CATEGORIA_INVALIDA");
@@ -128,7 +140,7 @@ final class Impressao extends Ui {
                     mudancas.editar.forEach(db::editar);
                 }));
     }
-    private String nome() { return t("nomePdf",a.dia); }
+    private String nome() { return t(semanal ? "nomeSemana" : "nomePdf", d.periodo.inicio); }
 
     private void selecionar() {
         Intent criar = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
