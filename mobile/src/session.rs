@@ -1,7 +1,7 @@
 use crate::{
     db::{Action, Store},
     form::{ok_step, Form, What},
-    generate::{generate, Proposal},
+    generate::{generate, generate_mode, Proposal},
     model::*,
     paper::{self, Line},
     ui::categories,
@@ -25,7 +25,7 @@ pub struct Session {
     pub undo: bool,
     pub page: usize,
     pub show_archived: bool,
-    pub copied: Option<Quotas>,
+    pub copied: Option<(Quotas, PlanOptions)>,
     pending: Option<Action>,
     cache: PathBuf,
 }
@@ -103,6 +103,36 @@ impl Session {
     }
     pub fn period(&self) -> Period {
         Period::new(self.kind, self.date, self.data.week)
+    }
+    fn plan_options(&self, v: &Value) -> PlanOptions {
+        let p = self.period();
+        let mut options = self
+            .copied
+            .as_ref()
+            .map(|(_, opts)| opts.clone())
+            .unwrap_or_else(|| self.data.options(p));
+        for &id in self.data.cats.keys() {
+            let key = format!("use{id}");
+            if let Some(active) = v[&key].as_bool() {
+                if active {
+                    options.schedule.insert(id);
+                } else {
+                    options.schedule.remove(&id);
+                }
+            }
+        }
+        if p.kind < 2 {
+            for i in 0..p.days() {
+                if let Some(active) = v[format!("day{i}")].as_bool() {
+                    if active {
+                        options.off.remove(&i);
+                    } else {
+                        options.off.insert(i);
+                    }
+                }
+            }
+        }
+        options
     }
     fn reset(&mut self) {
         self.page = 0;
@@ -224,6 +254,8 @@ impl Session {
         match cmd {
             "measure" => {
                 let mut total = 0i64;
+                let mut reference=0i64;
+                let opts=self.plan_options(v);
                 let mut valid = true;
                 let mut details = json!({});
                 let real = self.data.totals(p,&self.data.projected(p));
@@ -232,16 +264,21 @@ impl Session {
                     let input=text(v,&k).trim();
                     let actual = real.get(&id).map_or(0,|n|n.1);
                     if let Ok(n)=if input.is_empty(){Ok(0)}else{number(input)}{
-                        total+=i64::from(n);
-                        details[k]=json!([n,format!("{} · {:.1}% · Feito {} · Saldo {}",hm(n),100.0*n as f64/p.cap() as f64,hm(actual),hm(n-actual)).replace('.',",")]);
+                        if n>p.cap(){valid=false;details[k]=json!([0,"A meta excede este período."]);continue;}
+                        if opts.schedule.contains(&id){total+=i64::from(n);}else{reference+=i64::from(n);}
+                        let avg=if p.kind>0 && opts.active(p)>0{format!(" · Média de {} por dia",opts.daily_hint(p,n))}else{String::new()};
+                        details[k]=json!([n,format!("{}{} · Feito {} · Saldo {}",hm(n),avg,hm(actual),hm(n-actual))]);
                     }else{
                         valid=false;
                         details[k]=json!([0,"Use minutos ou h:mm"]);
                     }
                 }
                 let left=(i64::from(p.cap())-total).clamp(-2_000_000_000,2_000_000_000) as i32;
-                let info=if !valid{"Confira os valores".into()}else if left<0{format!("Excesso de {}",hm(-left))}else{format!("{} livres de {}",hm(left),hm(p.cap()))};
-                return Ok(json!({"measure":details,"info":info,"valid":valid && left>=0,"sum":total.min(i64::from(p.cap()))}))
+                let info=if !valid{"Confira os valores".into()}else if left<0{format!("Excesso de {}",hm(-left))}
+                    else if opts.active(p)==0{"Sem cotas nos dias selecionados".into()}
+                    else if total>i64::from(opts.active(p)*1440){"As horas marcadas não cabem nos dias selecionados.".into()}
+                    else{format!("{} para agendar · {} de referência",hm(total as i32),hm(reference.min(i64::from(i32::MAX)) as i32))};
+                return Ok(json!({"measure":details,"info":info,"valid":valid && left>=0,"sum":if opts.active(p)>0{total.min(i64::from(p.cap()))}else{0}}))
             }
             "view"=>{},
             "confirm"=>{let a=self.pending.take().context("Confirmação expirada.")?;return self.commit(a)}
@@ -341,19 +378,26 @@ impl Session {
                     let n=if s.is_empty(){0}else{number(s).with_context(||format!("Confira {}.",c.name))?};
                     if n>0{q.insert(id,n);}
                 }
-                ensure!(q.values().map(|x|i64::from(*x)).sum::<i64>()<=i64::from(p.cap()),"A soma das cotas excede o período.");
-                let action=Action::Plan(p,Some(q));
+                let opts=self.plan_options(v);
+                ensure!(q.values().all(|n|*n<=p.cap()) && opts.scheduled(&q)<=i64::from(p.cap()),"Uma meta ou a soma das horas a agendar excede o período.");
+                let action=Action::Schedule(p,q,opts);
                 if self.data.plans.contains_key(&p){return self.ask(action,"Substituir as cotas salvas neste período?")}
                 return self.commit(action)
             }
             "del_plan"=>return self.ask(Action::Plan(p,None),"Excluir só as cotas deste período?"),
             "copy"=>{
                 let src=Period::new(p.kind,parse_day(text(v,"source"))?,self.data.week);
-                self.copied=Some(self.data.plans.get(&src).context("Não há cotas salvas na data de origem.")?.clone());
+                let mut opts=self.data.options(src);
+                if p.kind==2 {opts.off=self.data.options(p).off;}
+                self.copied=Some((self.data.plans.get(&src).context("Não há cotas salvas na data de origem.")?.clone(),opts));
                 return self.view("Cópia pronta para editar. Salve para confirmar.")
             }
             "simulate"=>self.proposal=Some(generate(&self.data,p,checked(v,"zero"))?),
-            "apply"=>return self.ask(self.proposal.as_ref().context("Simule antes de aplicar.")?.action.clone(),"Aplicar a simulação aos horários deste período?"),
+            "simple"=>self.proposal=Some(generate_mode(&self.data,p,false,true)?),
+            "apply"=>{
+                let g=self.proposal.as_ref().context("Simule antes de aplicar.")?;
+                return self.ask(g.action.clone(),&g.confirmation());
+            }
             "review"=>self.draft=Some(paper::draft(&self.data,p,&self.data.projected(p))),
             "up"|"down"|"omit"|"apply_print"=>{
                 let mut lines=self.review(v)?;

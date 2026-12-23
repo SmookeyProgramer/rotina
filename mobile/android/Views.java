@@ -446,8 +446,35 @@ final class Views {
                 row.addView(prev,dp(48),WRAP); part(row,date); row.addView(next,dp(48),WRAP);add(row);break;
             }
             case "input": input(key,x.getString(2),x.getString(3),x.getString(4));break;
+            case "planDays": {
+                JSONArray days=x.getJSONArray(1);
+                LinearLayout row=stack(true);
+                for(int i=0;i<days.length();i++){
+                    if(i==4){add(row);row=stack(true);}
+                    JSONArray day=days.getJSONArray(i);
+                    CheckBox option=new CheckBox(a);
+                    option.setButtonDrawable((android.graphics.drawable.Drawable)null);
+                    option.setText(day.getString(1));
+                    option.setGravity(Gravity.CENTER);
+                    option.setMinHeight(dp(48));
+                    option.setTextSize(14);
+                    option.setPadding(0,dp(4),0,dp(4));
+                    option.setChecked(day.getBoolean(2));
+                    Runnable paint=()->{
+                        boolean active=option.isChecked();
+                        option.setTextColor(active?accent:muted);
+                        surface(option,active?tint:buttonFill,active?accent:edge);
+                    };
+                    paint.run();
+                    option.setOnCheckedChangeListener((b,on)->{paint.run();a.measureLater();});
+                    fields.put(day.getString(0),option);
+                    part(row,option);
+                }
+                add(row);break;
+            }
             case "check": {
                 CheckBox c=new CheckBox(a);c.setChecked(x.getBoolean(3));c.setText(x.getString(2));
+                if(capacity!=null)c.setOnCheckedChangeListener((b,on)->a.measureLater());
                 c.setButtonTintList(ColorStateList.valueOf(accent));c.setTextSize(16);c.setTextColor(ink);c.setMinHeight(dp(48));fields.put(key,c);add(c);break;
             }
             case "select": {

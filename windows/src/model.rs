@@ -4,6 +4,30 @@ use chrono::{Datelike, Duration, Local, Months, Timelike};
 pub use std::collections::{BTreeMap as Map, BTreeSet as Set};
 pub type Id = i64;
 pub type Quotas = Map<Id, i32>;
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PlanOptions {
+    pub schedule: Set<Id>,
+    // Deslocamentos no período para copiar uma semana para outra.
+    pub off: Set<i32>,
+}
+impl PlanOptions {
+    pub fn scheduled(&self, q: &Quotas) -> i64 {
+        q.iter()
+            .filter(|(id, _)| self.schedule.contains(id))
+            .map(|(_, n)| i64::from(*n))
+            .sum()
+    }
+    pub fn active(&self, p: Period) -> i32 {
+        p.days() - self.off.len() as i32
+    }
+    pub fn daily_hint(&self, p: Period, n: i32) -> String {
+        let count = self.active(p);
+        if count == 0 {
+            return "Sem distribuição".into();
+        }
+        hm((n + count / 2) / count)
+    }
+}
 pub const DAYS: [&str; 7] = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
 pub const MONTHS: [&str; 12] = [
     "Janeiro",
@@ -691,6 +715,8 @@ impl Series {
 }
 #[derive(Clone, Debug)]
 pub struct Data {
+    pub references: Map<Period, Set<Id>>,
+    pub days_off: Set<Day>,
     pub step: i32,
     pub week: i32,
     pub cats: Map<Id, Cat>,
@@ -702,6 +728,25 @@ pub struct Data {
     pub gaps: Vec<(Day, i32, i32)>,
 }
 impl Data {
+    pub fn options(&self, p: Period) -> PlanOptions {
+        PlanOptions {
+            schedule: self
+                .plans
+                .get(&p)
+                .into_iter()
+                .flat_map(|q| q.keys().copied())
+                .filter(|id| {
+                    !self
+                        .references
+                        .get(&p)
+                        .is_some_and(|refs| refs.contains(id))
+                })
+                .collect(),
+            off: (0..p.days())
+                .filter(|i| self.days_off.contains(&day(p.start, *i)))
+                .collect(),
+        }
+    }
     pub fn has_categories(&self) -> bool {
         self.cats.values().any(|c| !c.archived)
     }

@@ -5,13 +5,14 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
-const MIG: [&str; 6] = [
+const MIG: [&str; 7] = [
     include_str!("../resources/sql/V001.sql"),
     include_str!("../resources/sql/V002.sql"),
     include_str!("../resources/sql/V003.sql"),
     include_str!("../resources/sql/V004.sql"),
     include_str!("../resources/sql/V005.sql"),
     include_str!("../resources/sql/V006.sql"),
+    include_str!("../resources/sql/V007.sql"),
 ];
 fn version(db: &Db) -> Result<usize> {
     Ok(db.query_row("PRAGMA user_version", [], |r| r.get(0))?)
@@ -160,6 +161,8 @@ pub fn load(db: &Db) -> Result<Data> {
         week,
         cats: Map::new(),
         plans: Map::new(),
+        references: Map::new(),
+        days_off: Set::new(),
         series: vec![],
         blocks: vec![],
         tasks: vec![],
@@ -169,9 +172,15 @@ pub fn load(db: &Db) -> Result<Data> {
     macro_rules! rows{($sql:expr,$r:ident,$body:block)=>{{let mut stmt=db.prepare_cached($sql)?;let mut iter=stmt.query([])?;while let Some($r)=iter.next()? $body}}}
     rows!("SELECT id,nome,cor,arquivada,janela_inicio_min,janela_fim_min,bloco_minimo_min,bloco_maximo_min FROM categorias ORDER BY id",r,{
 let c=Cat{id:r.get(0)?,name:r.get(1)?,color:r.get(2)?,archived:r.get(3)?,from:r.get(4)?,to:r.get(5)?,min:r.get(6)?,max:r.get(7)?};data.cats.insert(c.id,c);});
-    rows!("SELECT tipo,inicio,categoria_id,cota_min FROM organogramas LEFT JOIN itens_organograma ON id=organograma_id",r,{
+    rows!("SELECT dia FROM dias_sem_cotas", r, {
+        data.days_off.insert(r.get(0)?);
+    });
+    rows!("SELECT tipo,inicio,categoria_id,cota_min,agendar FROM organogramas LEFT JOIN itens_organograma ON id=organograma_id",r,{
 let p=Period{kind:index(&TYPES,r.get(0)?)?,start:r.get(1)?};
-let entry=data.plans.entry(p).or_default();if let Some(cat)=r.get(2)?{entry.insert(cat,r.get(3)?);}
+let entry=data.plans.entry(p).or_default();if let Some(cat)=r.get(2)?{
+    entry.insert(cat,r.get(3)?);
+    if !r.get::<_,bool>(4)?{data.references.entry(p).or_default().insert(cat);}
+}
 });
     let mut extras = Map::<Id, Vec<i32>>::new();
     rows!(
@@ -259,6 +268,7 @@ pub enum Action {
     Category(Cat),
     RemoveCat(Id, Option<Id>),
     Plan(Period, Option<Quotas>),
+    Schedule(Period, Quotas, PlanOptions),
     Task(Task),
     DeleteTask(Id),
     Progress(Id, Day, i32),
@@ -477,15 +487,20 @@ fn reserve(db: &Db, b: &Block, add: bool) -> Result<()> {
     }
     Ok(())
 }
-fn plan(db: &Db, p: Period, quota: Option<&Quotas>) -> Result<()> {
+fn plan(db: &Db, p: Period, quota: Option<&Quotas>, schedule: Option<&Set<Id>>) -> Result<()> {
     db.execute(
         "DELETE FROM organogramas WHERE tipo=? AND inicio=?",
         params![TYPES[p.kind], p.start],
     )?;
     if let Some(q) = quota {
         ensure!(
-            q.values().map(|&n| i64::from(n)).sum::<i64>() <= i64::from(p.cap()),
-            "As cotas excedem a capacidade."
+            q.values().all(|n| (0..=p.cap()).contains(n))
+                && q.iter()
+                    .filter(|(id, _)| schedule.is_none_or(|set| set.contains(id)))
+                    .map(|(_, n)| i64::from(*n))
+                    .sum::<i64>()
+                    <= i64::from(p.cap()),
+            "Uma meta ou a soma das horas marcadas para agendar excede o período."
         );
         db.execute(
             "INSERT INTO organogramas(tipo,inicio) VALUES(?,?)",
@@ -494,8 +509,8 @@ fn plan(db: &Db, p: Period, quota: Option<&Quotas>) -> Result<()> {
         let id = db.last_insert_rowid();
         for (cat, n) in q {
             db.execute(
-                "INSERT INTO itens_organograma VALUES(?,?,?)",
-                params![id, cat, n],
+                "INSERT INTO itens_organograma VALUES(?,?,?,?)",
+                params![id, cat, n, schedule.is_none_or(|set| set.contains(cat))],
             )?;
         }
     }
@@ -548,10 +563,22 @@ pub fn apply(db: &mut Db, action: &Action, external: i64) -> Result<Data> {
                     id != to && data.cats.get(to).is_some_and(|c| !c.archived),
                     "Escolha outra categoria ativa."
                 );
-                for (p, mut q) in data.plans {
+                for (&p, original) in &data.plans {
+                    if !original.contains_key(id) {
+                        continue;
+                    }
+                    let mut q = original.clone();
                     if let Some(n) = q.remove(id) {
+                        let mut scheduled = data.options(p).schedule;
+                        // Uma transferência nunca transforma uma referência em horas obrigatórias.
+                        if scheduled.contains(id) && (!q.contains_key(to) || scheduled.contains(to))
+                        {
+                            scheduled.insert(*to);
+                        } else {
+                            scheduled.remove(to);
+                        }
                         *q.entry(*to).or_default() += n;
-                        plan(db, p, Some(&q))?;
+                        plan(db, p, Some(&q), Some(&scheduled))?;
                     }
                 }
                 for table in ["compromissos_fixos", "blocos", "tarefas"] {
@@ -564,7 +591,27 @@ pub fn apply(db: &mut Db, action: &Action, external: i64) -> Result<Data> {
             db.execute("DELETE FROM categorias WHERE id=?", [id])
                 .context("Categoria em uso. Arquive ou transfira os vínculos.")?;
         }
-        Action::Plan(p, q) => plan(db, *p, q.as_ref())?,
+        Action::Plan(p, q) => plan(db, *p, q.as_ref(), None)?,
+        Action::Schedule(p, q, options) => {
+            if p.kind < 2 {
+                for i in 0..p.days() {
+                    let d = day(p.start, i);
+                    if options.off.contains(&i) {
+                        db.execute("INSERT OR IGNORE INTO dias_sem_cotas VALUES(?)", [d])?;
+                    } else {
+                        db.execute("DELETE FROM dias_sem_cotas WHERE dia=?", [d])?;
+                    }
+                }
+            }
+            // Alterar só as folgas não deve ocultar um plano de outro período.
+            if !q.is_empty()
+                || db
+                    .prepare("SELECT 1 FROM organogramas WHERE tipo=? AND inicio=?")?
+                    .exists(params![TYPES[p.kind], p.start])?
+            {
+                plan(db, *p, Some(q), Some(&options.schedule))?;
+            }
+        }
         Action::Task(t) => {
             ensure!(
                 t.day.is_none_or(|d| t.p.contains(d))

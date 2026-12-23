@@ -50,7 +50,7 @@ public final class RotinaActivity extends Activity {
             || cmd.equals("prev") || cmd.equals("next") || cmd.equals("today") || cmd.startsWith("date:")
             || cmd.equals("reload") || cmd.equals("copy") || cmd.equals("restore") || cmd.startsWith("page:");
         boolean consumes = cmd.equals("save") || cmd.equals("except") || cmd.startsWith("unexcept:")
-            || cmd.equals("settings") || cmd.equals("notes") || cmd.equals("plan") || cmd.equals("simulate")
+            || cmd.equals("settings") || cmd.equals("notes") || cmd.equals("plan") || cmd.equals("simulate") || cmd.equals("simple")
             || cmd.equals("pdf") || cmd.equals("print") || cmd.equals("backup")
             || cmd.equals("apply_print") || cmd.startsWith("omit:") || cmd.startsWith("up:") || cmd.startsWith("down:");
         if ((leaves && views.draft) || (!consumes && views.changed())) {

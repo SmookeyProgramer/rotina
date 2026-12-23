@@ -202,9 +202,34 @@ pub fn layout(data: &Data, p: Period, blocks: &[Block], lines: &[Line]) -> Resul
         out.section("Cotas por categoria");
         out.totals(
             q.iter()
-                .map(|(&id, &n)| format!("{} {}", data.cat(id), hm(n)))
+                .map(|(&id, &n)| {
+                    format!(
+                        "{} {}{}",
+                        data.cat(id),
+                        hm(n),
+                        if data.references.get(&p).is_some_and(|r| r.contains(&id)) {
+                            " (referência)"
+                        } else {
+                            ""
+                        }
+                    )
+                })
                 .collect(),
         )
+    }
+    let off = data.options(p).off;
+    if !off.is_empty() {
+        out.row(
+            &format!(
+                "Sem cotas · {}",
+                off.iter()
+                    .map(|i| date(day(p.start, *i)))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            None,
+            10.,
+        );
     }
     let tasks = data.checklist(p);
     let flexible = data.flexible(p);

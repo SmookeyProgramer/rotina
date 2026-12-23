@@ -132,7 +132,7 @@ fn fixture() -> PathBuf {
 pub(crate) fn empty() -> Result<Connection> {
     let mut db = Connection::open_in_memory()?;
     db.execute_batch("PRAGMA foreign_keys=ON;")?;
-    super::db::migrate(&mut db, 6)?;
+    super::db::migrate(&mut db, 7)?;
     super::trial::categories(&db)?;
     Ok(db)
 }
@@ -439,7 +439,7 @@ fn flexible_exceptions_and_backup() -> Result<()> {
 }
 #[test]
 fn migrations_and_restore() -> Result<()> {
-    for v in [1, 2, 3, 4, 5] {
+    for v in [1, 2, 3, 4, 5, 6] {
         let dir = fixture();
         let old = dir.join("old.db");
         let mut src = Connection::open(&old)?;
@@ -452,6 +452,12 @@ fn migrations_and_restore() -> Result<()> {
         )?;
         if v > 1 {
             src.execute("INSERT INTO tarefas VALUES (1,'DIA','2028-02-29',2,'2028-02-29','Teste','','ACAO',30,0)",[])?;
+        }
+        if v == 6 {
+            src.execute_batch(
+                "INSERT INTO organogramas(tipo,inicio) VALUES('DIA','2028-02-29');
+                INSERT INTO itens_organograma VALUES(1,2,720);",
+            )?;
         }
         drop(src);
         let backup = dir.join("copia.db");
@@ -467,6 +473,10 @@ fn migrations_and_restore() -> Result<()> {
             assert!(data.cats.values().all(|c| !c.archived));
         }
         assert_eq!(data.series[0].on(d()), Some((720, 60)));
+        if v == 6 {
+            assert_eq!(data.options(p()).schedule, Set::from([2]));
+            assert_eq!(generate(&data, p(), false)?.quota[&2], 720);
+        }
         assert!(data.series[0].on(d()).is_some());
         assert_eq!(data.tasks.len(), usize::from(v > 1));
         let mut store = Store::new(&dir.join("store.db"))?;
@@ -753,10 +763,125 @@ fn generator_and_protections() -> Result<()> {
     Ok(())
 }
 #[test]
+fn reference_goals_and_only_fixed() -> Result<()> {
+    let mut db = empty()?;
+    let mut t = task();
+    t.done = false;
+    t.minutes = None;
+    run(&mut db, Action::Task(t))?;
+    let mut s = series();
+    s.start = d();
+    s.base = d();
+    let data = run(&mut db, SaveSeries(s))?;
+    let base = generate_mode(&data, p(), false, true)?;
+    assert_eq!(base.blocks.len(), 1);
+    assert!(base.blocks[0].fixed.is_some());
+    assert!(without_time(&data, p())[0].contains("Exercícios"));
+    let quotas = Map::from([(1, 780), (2, 720)]);
+    let mut opts = PlanOptions::default();
+    let data = run(&mut db, Schedule(p(), quotas.clone(), opts.clone()))?;
+    assert_eq!(generate(&data, p(), false)?.blocks, base.blocks);
+    assert_eq!(data.plans[&p()][&2], 720);
+    assert!(format!("{:?}", layout(&data, p(), &[], &[])?).contains("referência"));
+    opts.schedule.insert(2);
+    let data = run(&mut db, Schedule(p(), quotas.clone(), opts.clone()))?;
+    let proposal = generate(&data, p(), false)?;
+    assert_eq!(
+        proposal
+            .blocks
+            .iter()
+            .filter(|b| b.cat == 2)
+            .map(|b| b.n)
+            .sum::<i32>(),
+        720
+    );
+    assert!(!proposal.blocks.iter().any(|b| b.cat == 1));
+    let data = run(&mut db, proposal.action)?;
+    assert!(!data.blocks.is_empty());
+    let simple = generate_mode(&data, p(), true, true)?;
+    assert_eq!(simple.blocks.len(), 1);
+    let data = run(&mut db, simple.action)?;
+    assert_eq!(data.tasks.len(), 1);
+    assert_eq!(data.plans[&p()], quotas);
+    assert_eq!(data.options(p()), opts);
+    assert_eq!(data.blocks.len(), 1);
+    assert!(data.blocks[0].fixed.is_some());
+    opts.schedule.insert(1);
+    assert!(run(&mut db, Schedule(p(), quotas, opts)).is_err());
+    assert_eq!(load(&db)?.options(p()).schedule, Set::from([2]));
+    Ok(())
+}
+#[test]
+fn weekly_rest_and_average() -> Result<()> {
+    let mut db = empty()?;
+    let w = Period::new(1, d(), 1);
+    let opts = PlanOptions {
+        schedule: Set::from([2]),
+        off: Set::from([2, 6]),
+    };
+    let q = Map::from([(1, 420), (2, 3600)]);
+    let data = run(&mut db, Schedule(w, q.clone(), opts.clone()))?;
+    assert_eq!(data.options(w), opts);
+    assert_eq!(opts.daily_hint(w, 3600), "12h");
+    let proposal = generate(&data, w, false)?;
+    assert_eq!(proposal.free, 7 * 1440 - 3600);
+    for i in 0..7 {
+        let one = Period::daily(day(w.start, i));
+        let expected = if opts.off.contains(&i) { 0 } else { 720 };
+        assert_eq!(
+            proposal.blocks.iter().map(|b| b.minutes(one)).sum::<i32>(),
+            expected
+        );
+        assert_eq!(
+            generate(&data, one, false)?
+                .blocks
+                .iter()
+                .map(|b| b.minutes(one))
+                .sum::<i32>(),
+            expected
+        );
+    }
+    let dir = fixture();
+    let path = dir.join("metas.db");
+    export(&db, &path)?;
+    let copy = load(&read_copy(&path)?)?;
+    assert_eq!(copy.options(w), opts);
+    let data = run(
+        &mut db,
+        Schedule(
+            w,
+            q,
+            PlanOptions {
+                schedule: Set::from([2]),
+                off: (0..7).collect(),
+            },
+        ),
+    )?;
+    let empty_week = generate(&data, w, false)?;
+    assert_eq!(empty_week.free, w.cap());
+    assert!(empty_week.blocks.is_empty());
+    Ok(())
+}
+#[test]
+fn dates_do_not_copy_the_first_day() -> Result<()> {
+    let mut db = empty()?;
+    let w = Period::new(1, d(), 1);
+    let first = Period::daily(w.start);
+    let third = Period::daily(day(w.start, 2));
+    run(&mut db, Plan(first, Some(Map::from([(2, 600)]))))?;
+    let data = run(&mut db, Plan(third, Some(Map::from([(2, 720)]))))?;
+    let g = generate(&data, w, false)?;
+    assert_eq!(g.quota[&2], 1320);
+    assert_eq!(g.blocks.iter().map(|b| b.minutes(first)).sum::<i32>(), 600);
+    assert_eq!(g.blocks.iter().map(|b| b.minutes(third)).sum::<i32>(), 720);
+    assert_eq!(g.free, w.cap() - 1320);
+    Ok(())
+}
+#[test]
 fn quotas_limits_and_rounding() -> Result<()> {
     let mut db = empty()?;
     let mut data = load(&db)?;
-    assert!(generate(&data, p(), false).is_err());
+    assert!(generate(&data, p(), false)?.blocks.is_empty());
     assert!(run(&mut db, Plan(p(), Some(Map::from([(1, 1441)])))).is_err());
     let w = Period::new(1, d(), 1);
     data.plans.insert(w, Map::from([(1, 105), (2, 165)]));
@@ -842,7 +967,7 @@ fn compatibility_fixture() -> Result<()> {
         let restored = load(&migrated)?;
         assert_eq!(
             migrated.query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0))?,
-            6
+            7
         );
         assert!(
             format!("{restored:?}") == format!("{d:?}"),
@@ -853,7 +978,7 @@ fn compatibility_fixture() -> Result<()> {
                 .to_string_lossy()
                 .starts_with("antes-do-Rust-v")
         });
-        if before[63] < 6 {
+        if before[63] < 7 {
             let backup = read_copy(&safe.expect("Cópia de segurança").path())?;
             assert!(
                 format!("{:?}", load(&backup)?) == format!("{d:?}"),

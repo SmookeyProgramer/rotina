@@ -120,7 +120,7 @@ impl Session {
                         u.button("Desfazer última alteração", "undo")
                     }
                     u.0.push(json!(["motto", "MEMENTO MORI   ·   ESTO VIR"]));
-                    u.text("Rotina 0.6.0  ·  Agenda salva neste dispositivo");
+                    u.text("Rotina 0.7.0  ·  Agenda salva neste dispositivo");
                 }
                 5 => {
                     if !d.has_categories() {
@@ -164,10 +164,6 @@ impl Session {
                         u.row(&actions);
                     }
                 }
-                6 if !d.has_categories() => {
-                    u.text("Crie uma categoria e distribua as horas antes de gerar o cronograma.");
-                    u.primary("Criar categoria", "newcat");
-                }
                 6 => {
                     if let Some(g) = &self.proposal {
                         u.head(format!("Simulação · {}", p.name()));
@@ -188,14 +184,24 @@ impl Session {
                                 title(b, d)
                             ))
                         }
+                        let loose = crate::generate::without_time(d, p);
+                        if !loose.is_empty() {
+                            u.head("Ao longo do dia");
+                            for entry in loose {
+                                u.text(entry)
+                            }
+                        }
                     } else {
-                        u.text("A simulação usa as cotas salvas. Confira a proposta antes de aplicá-la.");
+                        u.head("O que entra no cronograma?");
+                        u.text("Fixos e tarefas sempre aparecem. As tarefas ficam na lista, sem ocupar horários.");
+                        u.primary("Só fixos e tarefas", "simple");
+                        u.button("Incluir metas marcadas", "simulate");
+                        u.text("Revise a simulação antes de aplicar. Gerar do zero só vale ao incluir metas.");
                         u.check(
                             "zero",
                             "Gerar do zero e substituir edições, travas e reservas",
                             false,
                         );
-                        u.primary("Simular", "simulate");
                         u.button("Ver cotas", "tab:1");
                     }
                 }
@@ -407,12 +413,10 @@ impl Session {
     fn plan(&self, u: &mut Ui) {
         let p = self.period();
         let d = &self.data;
-        let q = self
+        let (q, opts) = self
             .copied
-            .as_ref()
-            .or_else(|| d.plans.get(&p))
-            .cloned()
-            .unwrap_or_default();
+            .clone()
+            .unwrap_or_else(|| (d.plans.get(&p).cloned().unwrap_or_default(), d.options(p)));
         let real = d.totals(p, &d.projected(p));
         if !d.has_categories() {
             u.text("Escolha suas categorias para distribuir as horas.");
@@ -422,6 +426,28 @@ impl Session {
             }
         }
         u.0.push(json!(["capacity", p.cap()]));
+        if p.kind == 0 {
+            u.check("day0", "Usar cotas neste dia", !opts.off.contains(&0));
+        } else if p.kind == 1 {
+            u.text("Distribuir as horas nos dias marcados");
+            let days: Vec<_> = (0..7)
+                .map(|i| {
+                    let d = day(p.start, i);
+                    json!([
+                        format!("day{i}"),
+                        format!("{} {}", DAYS[weekday(d) as usize], d.format("%d")),
+                        !opts.off.contains(&i)
+                    ])
+                })
+                .collect();
+            u.0.push(json!(["planDays", days]));
+        } else {
+            u.text(format!(
+                "{} dias disponíveis. Ajuste as folgas na visão semanal.",
+                opts.active(p)
+            ));
+        }
+        u.text("Marque Agendar para reservar horários. As demais metas ficam como referência. Digite 12:00 para 12 horas.");
         for (&id, c) in &d.cats {
             if c.archived && !q.contains_key(&id) {
                 continue;
@@ -436,10 +462,17 @@ impl Session {
                 actual,
                 c.color
             ]));
+            u.check(
+                &format!("use{id}"),
+                &format!("Agendar · {}", c.name),
+                opts.schedule.contains(&id),
+            );
         }
         u.primary("Salvar cotas", "plan");
         u.row(&[("Checklist", "tab:2"), ("Gerar", "tab:6")]);
-        u.text("A checklist e o gerador usam as cotas salvas.");
+        u.text(
+            "Salve antes de gerar. As folgas valem para a mesma data no dia, na semana e no mês.",
+        );
         u.input("source", "Copiar cotas de", date(day(p.start, -1)), "date");
         u.button("Copiar para edição", "copy");
         if d.plans.contains_key(&p) {

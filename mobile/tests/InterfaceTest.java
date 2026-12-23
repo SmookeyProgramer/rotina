@@ -41,7 +41,8 @@ public class InterfaceTest {
     private View at(String label, boolean button) throws Exception {
         long stop=System.nanoTime()+12_000_000_000L;
         do{
-            shadowOf(Looper.getMainLooper()).idle();
+            // A prévia das horas usa um temporizador de 120 ms após cada edição.
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(150));
             AlertDialog alert=ShadowAlertDialog.getLatestAlertDialog();
             if(alert!=null && alert.isShowing())fail("Diálogo inesperado em "+label+" · "+shadowOf(alert).getMessage());
             View v=find(activity.getWindow().getDecorView(),label,button);
@@ -51,6 +52,20 @@ public class InterfaceTest {
         throw new AssertionError("Controle ausente · "+label);
     }
     private void press(String name)throws Exception{assertTrue(at(name,true).performClick());}
+    private void restDay(String label) {
+        for(int d=1;d<=31;d++){
+            String text=String.format(java.util.Locale.ROOT,"%s %02d",label,d);
+            View v=find(activity.getWindow().getDecorView(),text,false);
+            if(v instanceof android.widget.CheckBox){
+                android.widget.CheckBox day=(android.widget.CheckBox)v;
+                assertTrue(day.isChecked());
+                day.performClick();
+                assertFalse(day.isChecked());
+                return;
+            }
+        }
+        fail("Dia ausente · "+label);
+    }
     private void checkSize(String name,int width,int height)throws Exception{
         shadowOf(Looper.getMainLooper()).idle();
         FrameLayout container=activity.findViewById(android.R.id.content);
@@ -123,7 +138,12 @@ public class InterfaceTest {
             at("Organogramas",false);
             field("Estudo").setText("1:30");
             shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(190));
-            at("22h30 livres de 24h",false);
+            at("0 min para agendar · 1h30 de referência",false);
+            android.widget.CheckBox include=(android.widget.CheckBox)at("Agendar · Estudo",false);
+            assertFalse(include.isChecked());
+            include.performClick();
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(190));
+            at("1h30 para agendar · 0 min de referência",false);
             checkSize("horas",320,700);
             if(System.getProperty("rotina.capturas")!=null){
                 TextView title=(TextView)find(activity.getWindow().getDecorView(),"Organogramas",false);
@@ -243,6 +263,30 @@ public class InterfaceTest {
             at("Estudo\n1 de 2 · Resta 1",false);
             press("Desfazer 1");
             at("Estudo\n0 de 2 · Restam 2",false);
+            press("Horas");
+            at("Agendar · Estudo",false);
+            press("Gerar");
+            press("Só fixos e tarefas");
+            at("Ao longo do dia",false);
+            checkSize("so-fixos",360,980);
+            press("Descartar simulação");
+            at("Incluir metas marcadas",true);
+            press("Horas");
+            at("Agendar · Estudo",false);
+            press("Semana");
+            at("Distribuir as horas nos dias marcados",false);
+            restDay("Sáb");
+            restDay("Dom");
+            field("Estudo").setText("60:00");
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(190));
+            at("0 min para agendar · 60h de referência",false);
+            at("60h · Média de 12h por dia · Feito 0 min · Saldo 60h",false);
+            checkSize("metas-semana",320,920);
+            press("Horas");
+            AlertDialog abandon=ShadowAlertDialog.getLatestAlertDialog();
+            assertTrue(abandon!=null && abandon.isShowing());
+            assertTrue(abandon.getButton(AlertDialog.BUTTON_POSITIVE).performClick());
+            at("0 min para agendar · 0 min de referência",false);
             press("Mais");
             at("Impressão e PDF",true);
             checkSize("mais",360,750);

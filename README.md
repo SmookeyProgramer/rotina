@@ -11,11 +11,20 @@ Agenda pessoal em português para Windows e Android. Funciona sem conta e sem in
 ### Organizar a rotina
 
 1. **Categorias** começa vazia. Crie as suas com nome e cor. No celular, abra **Mais → Categorias**. É possível adicionar tarefas avulsas sem criar categorias.
-2. **Organogramas** ou **Horas** distribui o tempo por categoria e período. Informe minutos ou horas e minutos, como `90` ou `1:30`. Salve as cotas antes de gerar o cronograma.
+2. Em **Organogramas** ou **Horas**, informe metas por categoria. Use `12:00` para doze horas ou `90` para noventa minutos. Uma meta nova serve de referência até você marcar **Agendar**.
 3. **Checklist** ou **Lista** reúne tarefas por categoria e tarefas avulsas. Cada uma pode ter ícone, duração e anotação. O tempo das tarefas detalha a cota e não reserva blocos extras.
 4. **Compromissos fixos** ou **Fixos** reserva horários com data inicial, fim opcional e repetição. Uma exceção pode cancelar todos os horários de uma data ou substituí-los por um horário específico.
-5. **Gerar cronograma** permite simular e revisar antes de aplicar. A regeneração preserva compromissos fixos e blocos concluídos.
+5. Em **Gerar cronograma**, escolha **Só fixos e tarefas** ou **Incluir metas marcadas**. Confira a simulação e aplique as alterações desejadas.
 6. **Agenda** reúne os horários e o progresso do dia. Use **Opções** ou **•••** para ajustar um bloco ou registrar o tempo realizado. As anotações diárias ficam abaixo da programação.
+
+### Metas e dias livres
+
+Na visão **Semana**, escolha os dias em que quer distribuir as horas. Uma meta semanal de `60:00` em cinco dias mostra uma média de 12 horas por dia. Desmarque os dias de folga e clique em **Salvar cotas**. Também é possível ajustar uma data pela visão **Dia**. Uma folga vale para essa data ao gerar o dia, a semana ou o mês. Os compromissos fixos e as tarefas continuam aparecendo.
+
+- Deixe **Agendar** desmarcado para acompanhar uma referência sem ocupar horários. As metas criadas em versões anteriores mantêm a seleção de agendamento. A impressão identifica as referências.
+- **Só fixos e tarefas** funciona sem organograma. Também permite ignorar as metas em uma simulação sem alterar as escolhas salvas. As tarefas aparecem com o progresso na lista, sem horários automáticos.
+- **Incluir metas marcadas** tenta distribuir as horas selecionadas nos espaços disponíveis. A simulação avisa se faltou tempo. O organograma do período escolhido tem prioridade. Na ausência dele, o gerador consulta as datas individualmente e usa a média semanal ou mensal quando necessário.
+- Salvar uma meta ou folga mantém a agenda existente até que você aplique uma simulação. Por padrão, os blocos gerados sem edições podem ser substituídos. Os manuais, editados, travados, fixos e concluídos são preservados. **Gerar do zero** também substitui blocos manuais, edições, travas e reservas após confirmação.
 
 ### Frequência e progresso
 
@@ -51,7 +60,7 @@ O [pacote do Windows](windows/Cargo.toml) usa a biblioteca SQLite do sistema. O 
 & '.\windows\Compilar.ps1' -SemRede -Verificar
 ~~~
 
-Os pacotes locais ficam em `windows/dist/0.6.0`. A verificação compara os executáveis, confere os atalhos do instalador, gera capturas e valida os PDFs de teste.
+Os pacotes locais ficam em `windows/dist/0.7.0`. A verificação compara os executáveis, confere os atalhos do instalador, gera capturas e valida os PDFs de teste.
 
 ### Android 8 ou posterior
 

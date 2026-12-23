@@ -25,7 +25,7 @@ fn exercise(run: impl FnOnce(&mut Session, &std::path::Path) -> Result<()>) -> R
 fn quotas_generation_and_checklist_are_independent() -> Result<()> {
     exercise(|s, _| {
         s.event("tab:1", &json!({}))?;
-        let quotas = json!({"q1":"8:00","q2":"1:30"});
+        let quotas = json!({"q1":"8:00","q2":"1:30","use1":true,"use2":true});
         let m = s.event("measure", &quotas)?;
         assert_eq!(m["sum"], 570);
         assert_eq!(m["valid"], true);
@@ -237,6 +237,40 @@ fn android_legacy_schema_with_locale_metadata() -> Result<()> {
     Ok(())
 }
 #[test]
+fn optional_plan_and_rest_days() -> Result<()> {
+    exercise(|s, _| {
+        s.event("tab:1", &json!({}))?;
+        s.event("period:1", &json!({}))?;
+        let week = s.period();
+        let values =
+            json!({"q1":"60:00","q2":"50:00","use1":false,"use2":true,"day5":false,"day6":false});
+        let m = s.event("measure", &values)?;
+        assert_eq!(m["sum"], 3000);
+        assert!(m["measure"]["q1"][1]
+            .as_str()
+            .unwrap()
+            .contains("12h por dia"));
+        s.event("plan", &values)?;
+        s.event("tab:6", &json!({}))?;
+        s.event("simulate", &json!({}))?;
+        let g = s.proposal.as_ref().unwrap();
+        assert!(g
+            .blocks
+            .iter()
+            .all(|b| b.cat == 2 && b.d < day(week.start, 5)));
+        assert_eq!(g.blocks.iter().map(|b| b.n).sum::<i32>(), 3000);
+        s.event("back", &json!({}))?;
+        s.event("simple", &json!({}))?;
+        assert!(s.proposal.as_ref().unwrap().blocks.is_empty());
+        s.event("back", &json!({}))?;
+        s.event("tab:1", &json!({}))?;
+        s.event("next", &json!({}))?;
+        s.event("copy", &json!({"source":date(week.start)}))?;
+        assert_eq!(s.copied.as_ref().unwrap().1, s.data.options(week));
+        Ok(())
+    })
+}
+#[test]
 fn home() -> Result<()> {
     let root = std::env::temp_dir().join(format!(
         "rotina-views-{}",
@@ -252,6 +286,12 @@ fn home() -> Result<()> {
     app.event("newtask:0", &json!({}))?;
     app.event("save", &json!({"name":"Tarefa sem categoria","cat":0}))?;
     assert_eq!(app.data.tasks[0].cat, 0);
+    app.event("tab:6", &json!({}))?;
+    assert!(app
+        .event("simple", &json!({}))?
+        .to_string()
+        .contains("Tarefa sem categoria"));
+    app.event("back", &json!({}))?;
     app.event("tab:5", &json!({}))?;
     app.event("newcat", &json!({}))?;
     app.event("save", &json!({"name":"Minha categoria","color":"#123456"}))?;

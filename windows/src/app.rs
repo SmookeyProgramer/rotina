@@ -1,7 +1,7 @@
 use crate::{
     db::{Action, Store},
     edit::*,
-    generate::{generate, Proposal},
+    generate::{generate, generate_mode, without_time, Proposal},
     model::{Id, *},
     native,
     paper::{self, Item, Line},
@@ -149,6 +149,7 @@ fn picker(ui: &mut Ui, d: &mut Day, w: i32, typed: &mut String, error: &mut Stri
 type Answer = (Action, Result<(Arc<Data>, Option<String>)>);
 #[derive(Default)]
 struct Pending {
+    options: Map<Period, PlanOptions>,
     notes: Map<Day, String>,
     edits: Map<Period, Map<Id, String>>,
 }
@@ -175,11 +176,29 @@ impl Pending {
             Action::Note(d, value) if self.notes.get(d) == Some(value) => {
                 self.notes.remove(d);
             }
-            Action::Plan(p, _) => {
+            Action::Plan(p, _) | Action::Schedule(p, _, _) => {
                 self.edits.remove(p);
+                self.options.remove(p);
+                for (&other, options) in &mut self.options {
+                    for i in 0..other.days() {
+                        let d = day(other.start, i);
+                        if p.contains(d)
+                            && before.is_some_and(|b| {
+                                b.days_off.contains(&d) != current.days_off.contains(&d)
+                            })
+                        {
+                            if current.days_off.contains(&d) {
+                                options.off.insert(i);
+                            } else {
+                                options.off.remove(&i);
+                            }
+                        }
+                    }
+                }
             }
             Action::Restore => *self = Self::default(),
             Action::RemoveCat(..) | Action::Undo | Action::Refresh => {
+                self.options.clear();
                 // The form also holds the original text of untouched fields.
                 // Reload those fields from the new totals on the next render.
                 self.edits.retain(|period, fields| {
@@ -292,7 +311,7 @@ mod pending_tests {
 #[derive(Clone)]
 enum Confirmation {
     Save(Action),
-    Copy(Period, Map<Id, String>),
+    Copy(Period, Map<Id, String>, PlanOptions),
 }
 
 pub struct App {
@@ -1394,12 +1413,64 @@ impl App {
         }
         let sums = data.totals(p, blocks);
         let mut edits = self.pending.edits.remove(&p).unwrap_or_default();
+        let original = data.options(p);
+        let mut opts = self
+            .pending
+            .options
+            .remove(&p)
+            .unwrap_or_else(|| original.clone());
         let mut values = Quotas::new();
         let mut valid = true;
         let mut save = false;
         let mut copy = false;
         let mut delete = false;
         card(u, |u| {
+            u.heading("Metas de tempo");
+            tip(
+                u,
+                "Marque Agendar para reservar horários. As demais metas ficam como referência.",
+            );
+            if p.kind == 0 {
+                let mut off = opts.off.contains(&0);
+                if u.checkbox(&mut off, "Dia sem cotas · manter só fixos e tarefas")
+                    .changed()
+                {
+                    if off {
+                        opts.off.insert(0);
+                    } else {
+                        opts.off.remove(&0);
+                    }
+                }
+            } else if p.kind == 1 {
+                u.label("Distribuir as horas nos dias marcados");
+                u.horizontal_wrapped(|u| {
+                    for i in 0..7 {
+                        let d = day(p.start, i);
+                        let selected = !opts.off.contains(&i);
+                        if u.selectable_label(
+                            selected,
+                            format!("{} {}", DAYS[weekday(d) as usize], d.format("%d")),
+                        )
+                        .clicked()
+                        {
+                            if selected {
+                                opts.off.insert(i);
+                            } else {
+                                opts.off.remove(&i);
+                            }
+                        }
+                    }
+                });
+            } else {
+                tip(
+                    u,
+                    format!(
+                        "{} dias disponíveis. Ajuste as folgas na visão semanal.",
+                        opts.active(p)
+                    ),
+                );
+            }
+            u.add_space(6.);
             let top = u.available_rect_before_wrap();
             u.add_space(63.);
             let table_width = (u.available_width() - 80.) / 6.;
@@ -1411,8 +1482,12 @@ impl App {
                     for s in [
                         "Categoria",
                         "Min ou h:mm",
-                        "Distribuição",
-                        "%",
+                        "Agendar",
+                        if p.kind == 0 {
+                            "Meta"
+                        } else {
+                            "Média por dia"
+                        },
                         "Realizado",
                         "Saldo",
                     ] {
@@ -1438,13 +1513,32 @@ impl App {
                         };
                         let n = value.unwrap_or(0);
                         let real = sums.get(&id).map_or(0, |v| v.1);
-                        if value.is_none() {
-                            valid = false;
-                            u.colored_label(u.visuals().error_fg_color, "Inválido");
-                        } else {
-                            u.label(hm(n));
+                        let mut scheduled = opts.schedule.contains(&id);
+                        if u.checkbox(&mut scheduled, "")
+                            .on_hover_text("Incluir esta meta ao gerar o cronograma")
+                            .changed()
+                        {
+                            if scheduled {
+                                opts.schedule.insert(id);
+                            } else {
+                                opts.schedule.remove(&id);
+                            }
                         }
-                        u.label(pct(n, p.cap()));
+                        if value.is_none() || n > p.cap() {
+                            valid = false;
+                            u.colored_label(
+                                u.visuals().error_fg_color,
+                                if value.is_none() {
+                                    "Inválido"
+                                } else {
+                                    "Excede o período"
+                                },
+                            );
+                        } else if opts.active(p) == 0 {
+                            tip(u, "Sem cotas");
+                        } else {
+                            u.label(opts.daily_hint(p, n));
+                        }
                         u.label(hm(real));
                         u.label(hm(n - real));
                         u.end_row();
@@ -1453,7 +1547,7 @@ impl App {
                         }
                     }
                 });
-            let total = values.values().copied().fold(0_i32, i32::saturating_add);
+            let total = opts.scheduled(&values).min(i64::from(i32::MAX)) as i32;
             let free = p.cap() - total;
             let color = if free < 0 {
                 u.visuals().error_fg_color
@@ -1463,12 +1557,21 @@ impl App {
             u.painter().text(
                 top.min,
                 Align2::LEFT_TOP,
-                format!(
-                    "{} {}    ·    Capacidade {}",
-                    if free < 0 { "Excesso" } else { "Livre" },
-                    hm(free.abs()),
-                    hm(p.cap())
-                ),
+                if free < 0 {
+                    format!("Excesso de {} nas metas a agendar", hm(-free))
+                } else if opts.active(p) == 0 {
+                    "Sem cotas nos dias selecionados".into()
+                } else {
+                    format!(
+                        "Para agendar {}    ·    {} de referência    ·    {} no período",
+                        hm(total),
+                        hm(values
+                            .iter()
+                            .filter(|(id, _)| !opts.schedule.contains(id))
+                            .fold(0i32, |sum, (_, n)| sum.saturating_add(*n))),
+                        hm(p.cap())
+                    )
+                },
                 FontId::proportional(17.),
                 color,
             );
@@ -1477,6 +1580,9 @@ impl App {
                 .rect_filled(rect, 4., u.visuals().faint_bg_color);
             let mut left = rect.left();
             for (&id, &n) in &values {
+                if !opts.schedule.contains(&id) || opts.active(p) == 0 {
+                    continue;
+                }
                 let len = rect.width() * n as f32 / p.cap().max(total) as f32;
                 u.painter().rect_filled(
                     Rect::from_min_size(pos2(left, rect.top()), vec2(len, rect.height())),
@@ -1486,6 +1592,13 @@ impl App {
                 left += len;
             }
             u.separator();
+            tip(u, "Digite 12:00 para 12 horas ou 90 para 90 minutos.");
+            if opts.active(p) > 0 && total > opts.active(p) * 1440 {
+                u.colored_label(
+                    u.visuals().warn_fg_color,
+                    "As horas marcadas não cabem nos dias selecionados. Revise a simulação.",
+                );
+            }
             u.horizontal_wrapped(|u| {
                 u.add_enabled_ui(valid && free >= 0, |u| save = accent(u, "Salvar cotas"));
                 if u.button("Gerar cronograma").clicked() {
@@ -1504,32 +1617,40 @@ impl App {
                     });
                 }
             });
-            tip(u,"As cotas são independentes em cada período. A checklist e a geração usam as cotas salvas.");
+            tip(u,"Salve antes de gerar. As folgas valem para a mesma data no dia, na semana e no mês.");
         });
-        let changed = values != saved || !valid;
+        let changed = values != saved || !valid || opts != original;
         if copy {
             match parse_day(&self.source).and_then(|d| {
+                let source = Period::new(p.kind, d, data.week);
                 data.plans
-                    .get(&Period::new(p.kind, d, data.week))
+                    .get(&source)
+                    .map(|q| (q, data.options(source)))
                     .context("Não há organograma salvo na origem.")
             }) {
-                Ok(q) => {
+                Ok((q, mut copied_opts)) => {
+                    if p.kind == 2 {
+                        copied_opts.off = original.off.clone();
+                    }
                     let copied: Map<_, _> = edits
                         .keys()
                         .map(|&id| (id, q.get(&id).unwrap_or(&0).to_string()))
                         .collect();
-                    if changed && copied != edits {
-                        self.confirm = Some((Confirmation::Copy(p, copied),
+                    if changed && (copied != edits || copied_opts != opts) {
+                        self.confirm = Some((Confirmation::Copy(p, copied,copied_opts),
                             "Substituir as cotas em edição deste período pela cópia? As cotas salvas serão mantidas até você salvar.".into()));
                     } else {
                         edits = copied;
+                        opts = copied_opts;
                     }
                     self.pending.edits.insert(p, edits);
+                    self.pending.options.insert(p, opts);
                 }
                 Err(e) => {
                     self.error = e.to_string();
                     if changed {
                         self.pending.edits.insert(p, edits);
+                        self.pending.options.insert(p, opts);
                     }
                 }
             }
@@ -1537,6 +1658,7 @@ impl App {
         }
         if changed {
             self.pending.edits.insert(p, edits);
+            self.pending.options.insert(p, opts.clone());
         }
         if delete {
             self.ask(
@@ -1546,13 +1668,14 @@ impl App {
         }
         if save {
             values.retain(|_, m| *m > 0);
+            let action = Action::Schedule(p, values, opts);
             if data.plans.contains_key(&p) {
                 self.ask(
-                    Action::Plan(p, Some(values)),
-                    "Substituir as cotas salvas deste período?",
+                    action,
+                    "Substituir as metas e atualizar os dias selecionados? A agenda só muda ao aplicar uma simulação.",
                 )
             } else {
-                self.send(Action::Plan(p, Some(values)))
+                self.send(action)
             }
         }
     }
@@ -1769,11 +1892,33 @@ impl App {
         });
     }
     fn simulate(&mut self, u: &mut Ui, data: &Data, p: Period) {
-        if !data.has_categories() {
-            self.create_category_prompt(u);
-            return;
-        }
         card(u, |u| {
+            u.heading("O que entra no cronograma?");
+            tip(
+                u,
+                "Fixos e tarefas sempre aparecem. As tarefas ficam na lista, sem ocupar horários.",
+            );
+            if self.pending.edits.contains_key(&p) {
+                u.colored_label(
+                    u.visuals().warn_fg_color,
+                    "Há alterações não salvas. A simulação usa as metas salvas.",
+                );
+            }
+            u.horizontal_wrapped(|u| {
+                let only = accent(u, "Só fixos e tarefas");
+                let with_goals = u.button("Incluir metas marcadas").clicked();
+                if only || with_goals {
+                    self.error.clear();
+                    if only {
+                        self.zero = false;
+                    }
+                    self.proposal = None;
+                    match generate_mode(data, p, self.zero, only) {
+                        Ok(v) => self.proposal = Some(v),
+                        Err(e) => self.error = e.to_string(),
+                    }
+                }
+            });
             u.horizontal_wrapped(|u| {
                 if u.radio_value(&mut self.zero, false, "Regenerar preservando edições")
                     .changed()
@@ -1782,15 +1927,8 @@ impl App {
                 {
                     self.proposal = None;
                 }
-                if accent(u, "Simular") {
-                    self.error.clear();
-                    match generate(data, p, self.zero) {
-                        Ok(v) => self.proposal = Some(v),
-                        Err(e) => self.error = e.to_string(),
-                    }
-                }
             });
-            tip(u,"Os fixos e os concluídos permanecem. Gerar do zero remove ajustes, travas e reservas do período após confirmação.");
+            tip(u,"Gerar do zero só se aplica ao incluir metas. Substitui também ajustes, travas e reservas após confirmação.");
         });
         if let Some(v) = &self.proposal {
             let mut apply = false;
@@ -1811,7 +1949,7 @@ impl App {
                         .map(|b| b.minutes(p))
                         .sum();
                     let n = v.quota.get(&id).copied().unwrap_or(0);
-                    if n + planned > 0 {
+                    if n > 0 {
                         u.label(format!(
                             "{}   ·   cota {}   ·   planejado {}   ·   saldo {}",
                             c.name,
@@ -1819,6 +1957,13 @@ impl App {
                             hm(planned),
                             hm(n - planned)
                         ));
+                    }
+                }
+                let loose = without_time(data, p);
+                if !loose.is_empty() {
+                    u.strong("Ao longo do dia");
+                    for item in loose {
+                        u.label(item);
                     }
                 }
                 apply = accent(u, "Aplicar ao cronograma");
@@ -1835,7 +1980,7 @@ impl App {
                 });
             });
             if apply {
-                self.ask(v.action.clone(),if self.zero{"Substituir o cronograma, inclusive blocos manuais, ajustes, travas e reservas?"}else{"Aplicar os horários propostos mantendo os blocos protegidos?"})
+                self.ask(v.action.clone(), &v.confirmation())
             }
         }
     }
@@ -2071,8 +2216,9 @@ impl App {
                         self.confirm = None;
                         match a {
                             Confirmation::Save(action) => self.dispatch(action),
-                            Confirmation::Copy(period, fields) => {
+                            Confirmation::Copy(period, fields, opts) => {
                                 self.pending.edits.insert(period, fields);
+                                self.pending.options.insert(period, opts);
                             }
                         }
                     }
