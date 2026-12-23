@@ -132,7 +132,7 @@ fn fixture() -> PathBuf {
 pub(crate) fn empty() -> Result<Connection> {
     let mut db = Connection::open_in_memory()?;
     db.execute_batch("PRAGMA foreign_keys=ON;")?;
-    super::db::migrate(&mut db, 5)?;
+    super::db::migrate(&mut db, 6)?;
     super::trial::categories(&db)?;
     Ok(db)
 }
@@ -157,6 +157,7 @@ fn task() -> super::model::Task {
 fn series() -> Series {
     let start = Day::from_ymd_opt(2027, 12, 31).unwrap();
     Series {
+        flexible: None,
         extra: vec![],
         id: 0,
         cat: 3,
@@ -339,8 +340,106 @@ fn cleanup_preserves_customizations_and_links() -> Result<()> {
 }
 
 #[test]
+fn flexible_commitments_and_print() -> Result<()> {
+    use super::form::{Form, What};
+    let mut db = empty()?;
+    let data = run(&mut db, Plan(p(), Some(Map::from([(2, 120)]))))?;
+    let schedule = generate(&data, p(), false)?.blocks;
+    let mut f = Form::fixed(&data, d());
+    f.name = "Conferir material".into();
+    f.start.clear();
+    assert!(f.make(&data).is_err());
+    f.end.clear();
+    f.times = "3".into();
+    f.unit = 0;
+    let data = run(&mut db, f.make(&data)?.0)?;
+    let s = &data.series[0];
+    let id = s.id;
+    assert_eq!(s.hours_label(), "Sem horário");
+    assert!(s.times(d()).next().is_none());
+    assert_eq!(s.upcoming(d())[0], d());
+    assert!(data.projected(p()).is_empty());
+    assert_eq!(generate(&data, p(), false)?.blocks, schedule);
+    assert_eq!(data.flexible(p())[0].goal, 3);
+    let edit = Form::new(What::Series(s.clone()));
+    assert!(edit.flexible);
+    assert_eq!(edit.times, "3");
+    assert!(run(&mut db, FixedProgress(id, day(d(), -1), 1)).is_err());
+    assert!(run(&mut db, FixedProgress(id, d(), -1)).is_err());
+    run(&mut db, FixedProgress(id, d(), 1))?;
+    run(&mut db, FixedProgress(id, d(), 1))?;
+    run(&mut db, FixedProgress(id, d(), 1))?;
+    assert!(run(&mut db, FixedProgress(id, d(), 1)).is_err());
+    let data = run(&mut db, FixedProgress(id, d(), -1))?;
+    assert_eq!(data.flexible(p())[0].done, 2);
+    assert_eq!(data.flexible(Period::daily(day(d(), 1)))[0].done, 0);
+    for period in [p(), Period::new(1, d(), 1)] {
+        let pages = layout(&data, period, &[], &[])?;
+        let text = format!("{pages:?}");
+        assert_eq!(
+            text.matches("Conferir material").count(),
+            data.flexible(period).len()
+        );
+        assert!(text.contains("Fixo sem horário") && text.contains("2 de 3"));
+        assert!(!text.contains("08:00"));
+    }
+    let data = run(&mut db, Clear(p()))?;
+    assert_eq!(data.flexible(p())[0].done, 2);
+    let mut edit = Form::new(What::Series(data.series[0].clone()));
+    edit.name = "Rever material".into();
+    edit.times = "1".into();
+    assert!(run(&mut db, edit.make(&data)?.0).is_err());
+    edit.times = "4".into();
+    let data = run(&mut db, edit.make(&data)?.0)?;
+    let e = &data.flexible(p())[0];
+    assert_eq!((e.done, e.goal), (2, 4));
+    assert_eq!(e.series.title, "Rever material");
+    let data = run(&mut db, Action::save(Block::new(1, d(), 480, 60)))?;
+    assert_eq!(data.projected(p()).len(), 1);
+    Ok(())
+}
+#[test]
+fn flexible_exceptions_and_backup() -> Result<()> {
+    use super::form::Form;
+    let dir = fixture();
+    let path = dir.join("agenda.db");
+    let mut db = open(&path)?;
+    super::trial::categories(&db)?;
+    let data = load(&db)?;
+    let mut f = Form::fixed(&data, d());
+    f.name = "Rotina livre".into();
+    f.flexible = true;
+    f.full = true;
+    f.extra = "16:00".into();
+    f.unit = 0;
+    f.times = "2".into();
+    let SaveSeries(mut s) = f.make(&data)?.0 else {
+        unreachable!()
+    };
+    s.exceptions.insert(d(), None);
+    s.exceptions.insert(day(d(), 1), Some((600, 30)));
+    let data = run(&mut db, SaveSeries(s))?;
+    let s = &data.series[0];
+    let id = s.id;
+    assert_eq!(s.upcoming(d())[0], day(d(), 1));
+    assert!(data.flexible(p()).is_empty());
+    let exception = Period::daily(day(d(), 1));
+    assert!(data.flexible(exception).is_empty());
+    assert_eq!(data.projected(exception)[0].t, 600);
+    assert!(run(&mut db, FixedProgress(id, day(d(), 1), 1)).is_err());
+    assert!(run(&mut db, Action::save(Block::new(2, day(d(), 1), 600, 30))).is_err());
+    let next = day(d(), 2);
+    run(&mut db, FixedProgress(id, next, 1))?;
+    drop(db);
+    let db = open(&path)?;
+    assert_eq!(load(&db)?.flexible(Period::daily(next))[0].done, 1);
+    let data = load(&read_copy(&path)?)?;
+    assert_eq!(data.flexible(Period::daily(next))[0].done, 1);
+    Ok(())
+}
+#[test]
 fn migrations_and_restore() -> Result<()> {
-    for v in [1, 2, 3, 4] {
+    for v in [1, 2, 3, 4, 5] {
         let dir = fixture();
         let old = dir.join("old.db");
         let mut src = Connection::open(&old)?;
@@ -360,8 +459,14 @@ fn migrations_and_restore() -> Result<()> {
         let db = open(&old)?;
         let data = load(&db)?;
         assert_eq!(data.notes[&d()], "Histórico");
-        assert_eq!(data.cats.len(), if v == 1 { 1 } else { 2 });
-        assert!(data.cats.values().all(|c| c.archived));
+        if v < 5 {
+            assert_eq!(data.cats.len(), if v == 1 { 1 } else { 2 });
+            assert!(data.cats.values().all(|c| c.archived));
+        } else {
+            assert_eq!(data.cats.len(), 5);
+            assert!(data.cats.values().all(|c| !c.archived));
+        }
+        assert_eq!(data.series[0].on(d()), Some((720, 60)));
         assert!(data.series[0].on(d()).is_some());
         assert_eq!(data.tasks.len(), usize::from(v > 1));
         let mut store = Store::new(&dir.join("store.db"))?;
@@ -737,7 +842,7 @@ fn compatibility_fixture() -> Result<()> {
         let restored = load(&migrated)?;
         assert_eq!(
             migrated.query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0))?,
-            5
+            6
         );
         assert!(
             format!("{restored:?}") == format!("{d:?}"),
@@ -748,7 +853,7 @@ fn compatibility_fixture() -> Result<()> {
                 .to_string_lossy()
                 .starts_with("antes-do-Rust-v")
         });
-        if before[63] < 5 {
+        if before[63] < 6 {
             let backup = read_copy(&safe.expect("Cópia de segurança").path())?;
             assert!(
                 format!("{:?}", load(&backup)?) == format!("{d:?}"),

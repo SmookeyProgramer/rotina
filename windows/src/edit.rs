@@ -130,6 +130,9 @@ impl Form {
                 });
             }
             What::Task(t) => {
+                ui.weak(
+                    "Faça a tarefa ao longo do dia. A duração é opcional e não reserva horário.",
+                );
                 ui.horizontal(|u| {
                     u.label("Repetição");
                     select(u, "frequencia", &mut self.frequency, &FREQUENCIES);
@@ -225,6 +228,10 @@ impl Form {
                 }
             }
             What::Series(s) => {
+                ui.checkbox(&mut self.flexible, "Sem horário");
+                if self.flexible {
+                    ui.weak("Aparece na agenda e na checklist para concluir ao longo do dia, sem reservar tempo.");
+                }
                 ui.horizontal(|u| {
                     field(u, "Vezes por dia", &mut self.times, 105.);
                     field(u, "Repetir a cada", &mut self.duration, 110.);
@@ -263,7 +270,7 @@ impl Form {
                 ui.collapsing(
                     format!("Exceções por data ({})", s.exceptions.len()),
                     |ui| {
-                        ui.weak("Uma exceção substitui ou cancela todos os horários da data.");
+                        ui.weak("Uma exceção marca um horário específico ou cancela as ocorrências da data.");
                         let mut remove = None;
                         for (d, h) in &s.exceptions {
                             ui.push_id(d, |ui| {
@@ -311,7 +318,9 @@ impl Form {
                 );
             }
         }
-        if matches!(self.what, What::Series(_) | What::Block(_)) {
+        if matches!(self.what, What::Block(_))
+            || (matches!(self.what, What::Series(_)) && !self.flexible)
+        {
             ui.horizontal(|u| {
                 field(u, "Início", &mut self.start, 95.);
                 u.add_enabled_ui(!self.full, |u| {

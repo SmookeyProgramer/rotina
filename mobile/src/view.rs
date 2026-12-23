@@ -120,7 +120,7 @@ impl Session {
                         u.button("Desfazer última alteração", "undo")
                     }
                     u.0.push(json!(["motto", "MEMENTO MORI   ·   ESTO VIR"]));
-                    u.text("Rotina 0.5.1  ·  Agenda salva neste dispositivo");
+                    u.text("Rotina 0.6.0  ·  Agenda salva neste dispositivo");
                 }
                 5 => {
                     if !d.has_categories() {
@@ -228,6 +228,47 @@ impl Session {
         )
     }
 
+    fn flexible(&self, u: &mut Ui, p: Period) {
+        let entries = self.data.flexible(p);
+        if entries.is_empty() {
+            return;
+        }
+        u.head("Compromissos sem horário");
+        for e in entries {
+            let s = e.series;
+            let mut detail = self.data.cat(s.cat).to_owned();
+            if p.kind != 0 {
+                detail.push_str(&format!(" · {}", Period::daily(e.day).name()))
+            }
+            if e.goal > 1 {
+                detail.push_str(&format!("\n{}", e.progress()))
+            } else if e.done > 0 {
+                detail.push_str(" · Concluído")
+            }
+            u.card(&s.title, detail, color(&self.data, s.cat));
+            let key = format!("{}:{}", s.id, date(e.day));
+            let add = format!("fixed_plus:{key}");
+            let undo = format!("fixed_minus:{key}");
+            let mut steps = vec![];
+            if e.done < e.goal {
+                steps.push((
+                    if e.goal == 1 {
+                        "Concluir"
+                    } else {
+                        "+1 execução"
+                    },
+                    add.as_str(),
+                ));
+            }
+            if e.done > 0 {
+                steps.push((
+                    if e.goal == 1 { "Reabrir" } else { "Desfazer 1" },
+                    undo.as_str(),
+                ));
+            }
+            u.row(&steps);
+        }
+    }
     fn agenda(&self, u: &mut Ui) {
         let d = &self.data;
         let p = self.period();
@@ -253,7 +294,7 @@ impl Session {
             u.button("Desfazer última alteração", "undo")
         }
         if blocks.is_empty() && d.has_categories() {
-            u.text("Nenhum horário neste período. Crie um bloco ou gere o cronograma a partir das cotas.")
+            u.text("Sem horários reservados.")
         }
         if !blocks.is_empty() {
             u.head("Programação");
@@ -320,6 +361,7 @@ impl Session {
         if offset + PAGE < blocks.len() {
             u.button("Próximos blocos", &format!("page:{}", self.page + 1))
         }
+        self.flexible(u, p);
         if p.kind == 0 {
             let entries = d.checklist(p);
             if !entries.is_empty() {
@@ -405,6 +447,7 @@ impl Session {
         }
     }
     fn tasks(&self, u: &mut Ui) {
+        self.flexible(u, self.period());
         let d = &self.data;
         let p = self.period();
         let q = d.plans.get(&p);

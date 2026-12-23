@@ -97,6 +97,7 @@ pub fn quantity(s: &str) -> Result<i32> {
     Ok(n)
 }
 pub struct Form {
+    pub(crate) flexible: bool,
     pub(crate) frequency: usize,
     pub(crate) since: String,
     pub(crate) interval: String,
@@ -135,6 +136,7 @@ impl Form {
     }
     pub fn new(what: What) -> Self {
         let mut f = Form {
+            flexible: false,
             frequency: 0,
             since: String::new(),
             interval: "1".into(),
@@ -209,7 +211,8 @@ impl Form {
                 f.cat = s.cat;
                 f.name = s.title.clone();
                 f.unit = s.unit;
-                f.times = (1 + s.extra.len()).to_string();
+                f.flexible = s.flexible.is_some();
+                f.times = s.daily_count().to_string();
                 f.extra = s
                     .extra
                     .iter()
@@ -277,6 +280,7 @@ impl Form {
     }
     pub fn fixed(data: &Data, d: Day) -> Self {
         Self::new(What::Series(Series {
+            flexible: None,
             extra: vec![],
             id: 0,
             cat: new_cat(data),
@@ -549,6 +553,12 @@ impl Form {
                 let keep = active && self.flag;
                 let d = if keep {
                     today()
+                } else if self.date.trim().is_empty() {
+                    if active {
+                        today()
+                    } else {
+                        s.start
+                    }
                 } else {
                     parse_day(&self.date)?
                 };
@@ -577,13 +587,28 @@ impl Form {
                 } else {
                     (0..7).filter(|i| self.days[*i]).map(|i| 1 << i).sum()
                 };
-                let (t, n) = hours(&self.start, &self.end, self.full)?;
-                if s.id == 0 || s.t != t || s.n != n {
-                    ok_step(data, t, n)?
+                if self.flexible
+                    || (!self.full && self.start.trim().is_empty() && self.end.trim().is_empty())
+                {
+                    x.flexible = Some(DailyGoal {
+                        goal: quantity(&self.times)?,
+                        counts: Map::new(),
+                    });
+                    x.extra.clear();
+                } else {
+                    ensure!(
+                        !self.start.trim().is_empty() && (self.full || !self.end.trim().is_empty()),
+                        "Preencha início e fim ou escolha Sem horário."
+                    );
+                    let (t, n) = hours(&self.start, &self.end, self.full)?;
+                    if s.id == 0 || s.flexible.is_some() || s.t != t || s.n != n {
+                        ok_step(data, t, n)?
+                    }
+                    x.flexible = None;
+                    x.t = t;
+                    x.n = n;
+                    x.extra = self.fixed_times(data, t, n)?;
                 }
-                x.t = t;
-                x.n = n;
-                x.extra = self.fixed_times(data, t, n)?;
                 ensure!(self.cat > 0, "Crie uma categoria para o compromisso.");
                 x.title = self.name.trim().into();
                 x.cat = self.cat;

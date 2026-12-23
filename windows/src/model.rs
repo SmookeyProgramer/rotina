@@ -284,7 +284,19 @@ impl Block {
 
 pub type Exceptions = Map<Day, Option<(i32, i32)>>;
 #[derive(Clone, Debug)]
+pub struct DailyGoal {
+    pub goal: i32,
+    pub counts: Map<Day, i32>,
+}
+pub struct Flexible<'a> {
+    pub series: &'a Series,
+    pub day: Day,
+    pub done: i32,
+    pub goal: i32,
+}
+#[derive(Clone, Debug)]
 pub struct Series {
+    pub flexible: Option<DailyGoal>,
     pub extra: Vec<i32>,
     pub id: Id,
     pub cat: Id,
@@ -432,18 +444,24 @@ impl Tick<'_> {
         i64::from(self.task.minutes.unwrap_or_default()) * i64::from(self.goal)
     }
     pub fn progress(&self) -> String {
+        progress(self.done, self.goal)
+    }
+}
+impl Flexible<'_> {
+    pub fn progress(&self) -> String {
         if self.done == self.goal {
-            format!("{} de {} · Concluída", self.done, self.goal)
-        } else if self.goal - self.done == 1 {
-            format!("{} de {} · Resta 1", self.done, self.goal)
-        } else {
-            format!(
-                "{} de {} · Restam {}",
-                self.done,
-                self.goal,
-                self.goal - self.done
-            )
+            return format!("{} de {} · Concluído", self.done, self.goal);
         }
+        progress(self.done, self.goal)
+    }
+}
+fn progress(done: i32, goal: i32) -> String {
+    if done == goal {
+        format!("{done} de {goal} · Concluída")
+    } else if goal - done == 1 {
+        format!("{done} de {goal} · Resta 1")
+    } else {
+        format!("{done} de {goal} · Restam {}", goal - done)
     }
 }
 impl Task {
@@ -496,7 +514,23 @@ impl Series {
         self.calendar().next(from)
     }
     pub fn starts(&self) -> impl Iterator<Item = i32> + '_ {
-        std::iter::once(self.t).chain(self.extra.iter().copied())
+        std::iter::once(self.t)
+            .chain(self.extra.iter().copied())
+            .filter(|_| self.flexible.is_none())
+    }
+    pub fn daily_count(&self) -> i32 {
+        self.flexible
+            .as_ref()
+            .map_or(1 + self.extra.len() as i32, |f| f.goal)
+    }
+    pub fn flexible_on(&self, day: Day) -> Option<Flexible<'_>> {
+        let f = self.flexible.as_ref()?;
+        (self.next(day) == Some(day) && !self.exceptions.contains_key(&day)).then(|| Flexible {
+            series: self,
+            day,
+            goal: f.goal,
+            done: *f.counts.get(&day).unwrap_or(&0),
+        })
     }
     pub fn times(&self, d: Day) -> impl Iterator<Item = (i32, i32)> + '_ {
         // Uma exceção substitui toda a programação dessa data.
@@ -511,9 +545,12 @@ impl Series {
             .chain(self.extra[..count].iter().map(|&t| (t, self.n)))
     }
     pub fn summary(&self) -> String {
-        self.calendar().description(1 + self.extra.len() as i32)
+        self.calendar().description(self.daily_count())
     }
     pub fn hours_label(&self) -> String {
+        if self.flexible.is_some() {
+            return "Sem horário".into();
+        }
         self.starts()
             .map(|t| range(t, self.n))
             .collect::<Vec<_>>()
@@ -527,12 +564,12 @@ impl Series {
         self.exceptions
             .get(&d)
             .copied()
-            .unwrap_or(Some((self.t, self.n)))
+            .unwrap_or_else(|| self.flexible.is_none().then_some((self.t, self.n)))
     }
     pub fn upcoming(&self, mut d: Day) -> Vec<Day> {
         let mut v = vec![];
         while let Some(a) = self.next(d) {
-            if self.on(a).is_some() {
+            if self.on(a).is_some() || self.flexible_on(a).is_some() {
                 v.push(a);
                 if v.len() == 3 {
                     break;
@@ -572,6 +609,19 @@ impl Series {
                 && self.unit < 4,
             "Confira nome, dias, vigência e intervalo do compromisso."
         );
+        if let Some(f) = &self.flexible {
+            ensure!(
+                (1..=999).contains(&f.goal) && self.extra.is_empty(),
+                "Confira a quantidade de vezes por dia."
+            );
+            for (&d, &n) in &f.counts {
+                ensure!(
+                    (1..=f.goal).contains(&n) && self.flexible_on(d).is_some(),
+                    "Preserve as execuções registradas em {}.",
+                    date(d)
+                );
+            }
+        }
         for &d in self.exceptions.keys() {
             ensure!(
                 self.next(d) == Some(d),
@@ -677,6 +727,20 @@ impl Data {
     pub fn checklist(&self, p: Period) -> Vec<Tick<'_>> {
         let mut entries: Vec<_> = self.tasks.iter().flat_map(|t| t.entries(p)).collect();
         entries.sort_by_key(|t| t.day);
+        entries
+    }
+    pub fn flexible(&self, p: Period) -> Vec<Flexible<'_>> {
+        let mut entries = vec![];
+        for s in self.series.iter().filter(|s| s.flexible.is_some()) {
+            let mut from = p.start;
+            while let Some(d) = s.next(from).filter(|d| *d < p.end()) {
+                if let Some(entry) = s.flexible_on(d) {
+                    entries.push(entry)
+                }
+                from = day(d, 1);
+            }
+        }
+        entries.sort_by_key(|e| e.day);
         entries
     }
     pub fn projected(&self, p: Period) -> Vec<Block> {

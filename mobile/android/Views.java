@@ -53,7 +53,7 @@ final class Views {
             for(Map.Entry<View,String> item:conditional.entrySet()){
                 boolean visible;
                 switch(item.getValue()){
-                    case "slots":continue;
+                    case "slots":case "timed":case "flexible":case "exceptionTime":continue;
                     case "once":visible=pos==0;break;
                     case "multiple":visible=pos>0;break;
                     case "cycle":visible=pos>=2;break;
@@ -72,12 +72,26 @@ final class Views {
         Runnable update=()->{
             if(fields.containsKey("extra")){
                 boolean many=!"1".equals(times.getText().toString().trim());
+                boolean free=((CheckBox)fields.get("flexible")).isChecked();
+                boolean cancel=((CheckBox)fields.get("cancel")).isChecked();
                 for(Map.Entry<View,String> item:conditional.entrySet()){
-                    if("slots".equals(item.getValue()))item.getKey().setVisibility(many?View.VISIBLE:View.GONE);
+                    boolean visible;
+                    switch(item.getValue()){
+                        case "timed":visible=!free;break;
+                        case "flexible":visible=free;break;
+                        case "slots":visible=!free && many;break;
+                        case "exceptionTime":visible=!cancel;break;
+                        default:continue;
+                    }
+                    item.getKey().setVisibility(visible?View.VISIBLE:View.GONE);
                 }
             }
             updateTotal();
         };
+        if(!task){
+            ((CheckBox)fields.get("flexible")).setOnCheckedChangeListener((b,c)->update.run());
+            ((CheckBox)fields.get("cancel")).setOnCheckedChangeListener((b,c)->update.run());
+        }
         times.addTextChangedListener(new TextWatcher(){
             public void onTextChanged(CharSequence s,int p,int b,int c){}
             public void beforeTextChanged(CharSequence s,int p,int b,int c){}

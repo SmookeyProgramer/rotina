@@ -99,6 +99,29 @@ fn recurring_tasks_and_multiple_fixed_times() -> Result<()> {
     })
 }
 #[test]
+fn flexible_commitment_shares_daily_progress() -> Result<()> {
+    exercise(|s, _| {
+        let start = day(today(), 2);
+        s.event(&format!("date:{}", date(start)), &json!({}))?;
+        s.event("tab:3", &json!({}))?;
+        s.event("newseries", &json!({}))?;
+        let fields = json!({"name":"Conferência","date":date(start),"flexible":true,"times":"2","unit":0,"duration":"1"});
+        let page = s.event("save", &fields)?.to_string();
+        assert!(page.contains("Sem horário"));
+        let id = s.data.series[0].id;
+        assert!(s
+            .event("tab:0", &json!({}))?
+            .to_string()
+            .contains("Conferência"));
+        s.event(&format!("fixed_plus:{id}:{}", date(start)), &json!({}))?;
+        assert!(s.event("tab:2", &json!({}))?.to_string().contains("1 de 2"));
+        let sheet = s.event("tab:7", &json!({}))?.to_string();
+        assert!(sheet.contains("Fixo sem horário") && sheet.contains("1 de 2"));
+        assert_eq!(sheet.matches("Conferência").count(), 1);
+        Ok(())
+    })
+}
+#[test]
 fn interval_exception_and_print_protections() -> Result<()> {
     exercise(|s, cache| {
         let base = day(today(), 2);

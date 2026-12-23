@@ -30,6 +30,7 @@ pub fn sample(path: &Path, dir: &Path) -> Result<()> {
     let mut b2 = Block::new(5, d, 1035, 45);
     b2.name = "Prática de violão".into();
     let s = Series {
+        flexible: None,
         extra: vec![1110],
         id: 0,
         cat: 2,

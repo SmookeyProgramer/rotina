@@ -785,6 +785,46 @@ impl App {
         }
         ui.add_space(8.);
     }
+    fn flexible(&mut self, ui: &mut Ui, data: &Data, p: Period) {
+        let entries = data.flexible(p);
+        if entries.is_empty() {
+            return;
+        }
+        ui.separator();
+        ui.colored_label(GOLD, "Compromissos sem horário");
+        for e in entries {
+            let s = e.series;
+            ui.push_id(("livre", s.id, e.day), |u| {
+                u.horizontal_wrapped(|u| {
+                    if p.kind != 0 {
+                        tip(u, Period::daily(e.day).name());
+                    }
+                    dot(u, &data.cats[&s.cat]);
+                    if e.goal == 1 {
+                        let mut checked = e.done > 0;
+                        if u.checkbox(&mut checked, &s.title).changed() {
+                            self.send(Action::FixedProgress(
+                                s.id,
+                                e.day,
+                                if checked { 1 } else { -1 },
+                            ));
+                        }
+                    } else {
+                        u.strong(&s.title);
+                        u.colored_label(GOLD, e.progress());
+                        for (label, delta, enabled) in
+                            [("−1", -1, e.done > 0), ("+1", 1, e.done < e.goal)]
+                        {
+                            if u.add_enabled(enabled, Button::new(label)).clicked() {
+                                self.send(Action::FixedProgress(s.id, e.day, delta));
+                            }
+                        }
+                    }
+                    tip(u, data.cat(s.cat));
+                });
+            });
+        }
+    }
     fn agenda(&mut self, ui: &mut Ui, data: &Data, p: Period, blocks: &[Block]) {
         let sums = data.totals(p, blocks);
         let total: i32 = sums.values().map(|v| v.0).sum();
@@ -967,6 +1007,7 @@ impl App {
                 for b in blocks.iter().filter(|b| b.minutes(Period::daily(d)) > 0) {
                     u.push_id(b.id, |u| self.block_row(u, data, b, d));
                 }
+                self.flexible(u, data, Period::daily(d));
             });
             return;
         }
@@ -1025,7 +1066,7 @@ impl App {
                     tip(
                         u,
                         if data.has_categories() {
-                            "Dia livre. Adicione um bloco ou gere horários pelas cotas do organograma."
+                            "Sem horários reservados."
                         } else {
                             "Crie uma categoria para agendar horários. A checklist já aceita tarefas avulsas."
                         },
@@ -1044,6 +1085,7 @@ impl App {
                         });
                     }
                 }
+                self.flexible(u, data, span);
                 let entries = data.checklist(span);
                 if !entries.is_empty() {
                     u.separator();
@@ -1515,14 +1557,17 @@ impl App {
         }
     }
     fn checklist(&mut self, u: &mut Ui, data: &Data, p: Period) {
+        self.flexible(u, data, p);
         let tasks = data.checklist(p);
         let plan = data.plans.get(&p);
         let (completed, total) = task_totals(&tasks);
         u.horizontal_wrapped(|u| {
             u.label(
-                RichText::new(format!("Execuções concluídas   {completed} de {total}"))
-                    .color(IVORY)
-                    .size(16.),
+                RichText::new(format!(
+                    "Tarefas · execuções concluídas   {completed} de {total}"
+                ))
+                .color(IVORY)
+                .size(16.),
             );
             if !tasks.is_empty() {
                 u.add(
@@ -1660,7 +1705,7 @@ impl App {
         } else if data.series.is_empty() {
             tip(
                 u,
-                "Crie um compromisso e escolha a frequência para reservar suas próximas datas.",
+                "Escolha os dias e a frequência. Use Sem horário para fazer o compromisso ao longo do dia.",
             )
         }
         for s in data.series.iter().rev() {

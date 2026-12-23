@@ -5,12 +5,13 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
-const MIG: [&str; 5] = [
+const MIG: [&str; 6] = [
     include_str!("../resources/sql/V001.sql"),
     include_str!("../resources/sql/V002.sql"),
     include_str!("../resources/sql/V003.sql"),
     include_str!("../resources/sql/V004.sql"),
     include_str!("../resources/sql/V005.sql"),
+    include_str!("../resources/sql/V006.sql"),
 ];
 fn version(db: &Db) -> Result<usize> {
     Ok(db.query_row("PRAGMA user_version", [], |r| r.get(0))?)
@@ -180,6 +181,27 @@ let entry=data.plans.entry(p).or_default();if let Some(cat)=r.get(2)?{entry.inse
             extras.entry(r.get(0)?).or_default().push(r.get(1)?);
         }
     );
+    let mut flexible = Map::<Id, DailyGoal>::new();
+    rows!("SELECT compromisso_id,vezes FROM fixos_sem_horario", r, {
+        flexible.insert(
+            r.get(0)?,
+            DailyGoal {
+                goal: r.get(1)?,
+                counts: Map::new(),
+            },
+        );
+    });
+    rows!(
+        "SELECT compromisso_id,dia,feitas FROM progresso_fixos",
+        r,
+        {
+            flexible
+                .get_mut(&r.get::<_, Id>(0)?)
+                .context("Compromisso sem meta.")?
+                .counts
+                .insert(r.get(1)?, r.get(2)?);
+        }
+    );
     let mut exceptions = Map::<Id, Exceptions>::new();
     rows!(
         "SELECT compromisso_id,data_ocorrencia,acao,inicio_min,duracao_min FROM excecoes_fixas",
@@ -196,7 +218,7 @@ let entry=data.plans.entry(p).or_default();if let Some(cat)=r.get(2)?{entry.inse
         }
     );
     rows!("SELECT id,categoria_id,titulo,dias_mascara,inicio_min,duracao_min,vigente_desde,vigente_ate,coalesce(unidade,'SEMANA'),coalesce(intervalo,1),coalesce(referencia,vigente_desde) FROM compromissos_fixos LEFT JOIN repeticoes_fixas ON id=compromisso_id ORDER BY vigente_desde,id",r,{
-let id=r.get(0)?;let s=Series{id,extra:extras.remove(&id).unwrap_or_default(),cat:r.get(1)?,title:r.get(2)?,mask:r.get(3)?,t:r.get(4)?,n:r.get(5)?,start:r.get(6)?,end:r.get(7)?,unit:index(&UNITS,r.get(8)?)?,every:r.get(9)?,base:r.get(10)?,exceptions:exceptions.remove(&id).unwrap_or_default()};s.validate()?;data.series.push(s);});
+let id=r.get(0)?;let s=Series{id,flexible:flexible.remove(&id),extra:extras.remove(&id).unwrap_or_default(),cat:r.get(1)?,title:r.get(2)?,mask:r.get(3)?,t:r.get(4)?,n:r.get(5)?,start:r.get(6)?,end:r.get(7)?,unit:index(&UNITS,r.get(8)?)?,every:r.get(9)?,base:r.get(10)?,exceptions:exceptions.remove(&id).unwrap_or_default()};s.validate()?;data.series.push(s);});
 
     let mut real = Map::<Id, Vec<Part>>::new();
     rows!("SELECT bloco_id,dia,minutos,inicio_real,fim_real,fuso FROM realizado_diario ORDER BY bloco_id,dia",r,{
@@ -240,6 +262,7 @@ pub enum Action {
     Task(Task),
     DeleteTask(Id),
     Progress(Id, Day, i32),
+    FixedProgress(Id, Day, i32),
     Clear(Period),
     SaveSeries(Series),
     Stop(Series),
@@ -272,6 +295,8 @@ impl Action {
     }
 }
 fn stop(db: &Db, id: Id, d: Day) -> Result<()> {
+    ensure!(!db.prepare("SELECT 1 FROM progresso_fixos WHERE compromisso_id=? AND dia>=?")?.exists(params![id,d])?,
+        "Há execuções registradas a partir de hoje. Desfaça essas marcações antes de alterar a série.");
     ensure!(!db.prepare("SELECT 1 FROM blocos JOIN realizado_diario ON id=bloco_id WHERE compromisso_id=? AND data_inicio>=?")?.exists(params![id,d])?,"Há ocorrências concluídas. Preserve o histórico.");
     db.execute(
         "DELETE FROM blocos WHERE compromisso_id=? AND data_inicio>=?",
@@ -298,12 +323,32 @@ fn series(db: &Db, s: &Series) -> Result<()> {
         "Nenhuma ocorrência dentro da vigência."
     );
     let mut id = s.id;
+    let mut progress = Vec::<(Day, i32)>::new();
     if id != 0 {
         let start: Day = db.query_row(
             "SELECT vigente_desde FROM compromissos_fixos WHERE id=?",
             [id],
             |r| r.get(0),
         )?;
+        // Transferir somente as marcações compatíveis com a nova programação.
+        // A transação restaura a série original em caso de conflito.
+        if s.flexible.is_some() {
+            let from = start.max(today());
+            let mut query = db.prepare(
+                "SELECT dia,feitas FROM progresso_fixos WHERE compromisso_id=? AND dia>=?",
+            )?;
+            let rows = query.query_map(params![id, from], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            for row in rows {
+                let (d, n) = row?;
+                ensure!(s.flexible_on(d).is_some_and(|e|e.goal>=n),
+                    "A nova programação não comporta as execuções de {}. Preserve a data e a quantidade já concluída.",date(d));
+                progress.push((d, n));
+            }
+            db.execute(
+                "DELETE FROM progresso_fixos WHERE compromisso_id=? AND dia>=?",
+                params![id, from],
+            )?;
+        }
         if start < today() {
             ensure!(
                 s.start >= today(),
@@ -329,6 +374,18 @@ fn series(db: &Db, s: &Series) -> Result<()> {
         ],
     )?;
     let id = db.last_insert_rowid();
+    if let Some(f) = &s.flexible {
+        db.execute(
+            "INSERT INTO fixos_sem_horario VALUES(?,?)",
+            params![id, f.goal],
+        )?;
+        for (d, n) in progress {
+            db.execute(
+                "INSERT INTO progresso_fixos VALUES(?,?,?)",
+                params![id, d, n],
+            )?;
+        }
+    }
     for &t in &s.extra {
         db.execute("INSERT INTO horarios_fixos VALUES(?,?)", params![id, t])?;
     }
@@ -546,6 +603,26 @@ pub fn apply(db: &mut Db, action: &Action, external: i64) -> Result<Data> {
                     "Há realizações salvas. Encerre a repetição definindo a data final."
                 );
                 db.execute("DELETE FROM repeticoes_tarefas WHERE tarefa_id=?", [id])?;
+            }
+        }
+        Action::FixedProgress(id, d, delta) => {
+            let data = load(db)?;
+            let e = data
+                .series
+                .iter()
+                .find(|s| s.id == *id)
+                .and_then(|s| s.flexible_on(*d))
+                .context("Não há compromisso sem horário nessa data.")?;
+            ensure!(matches!(delta, -1 | 1), "Registro inválido.");
+            let n = e.done + delta;
+            ensure!((0..=e.goal).contains(&n), "Quantidade fora da meta diária.");
+            if n == 0 {
+                db.execute(
+                    "DELETE FROM progresso_fixos WHERE compromisso_id=? AND dia=?",
+                    params![id, d],
+                )?;
+            } else {
+                db.execute("INSERT INTO progresso_fixos VALUES(?,?,?) ON CONFLICT(compromisso_id,dia) DO UPDATE SET feitas=excluded.feitas",params![id,d,n])?;
             }
         }
         Action::Progress(id, d, delta) => {

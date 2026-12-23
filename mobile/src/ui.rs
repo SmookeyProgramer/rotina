@@ -72,10 +72,17 @@ impl Ui {
         }
         if matches!(f.what, Block(_) | Series(_)) {
             self.input("date", "Data inicial", &f.date, "date");
+            if matches!(f.what, Series(_)) {
+                self.check("flexible", "Sem horário", f.flexible);
+                self.0.push(json!(["when", "flexible"]));
+                self.text("Aparece na agenda e na lista para concluir ao longo do dia, sem reservar tempo.");
+                self.0.push(json!(["when", "timed"]));
+            }
             self.input("start", "Início", &f.start, "time");
             self.input("end", "Fim", &f.end, "time");
             self.check("full", "Dia completo", f.full);
             self.text(format!("Passo de {} min. Se o fim for anterior ao início, o bloco termina no dia seguinte.",data.step));
+            self.0.push(json!(["when", ""]));
         }
         match &f.what {
             Block(_) => self.check("locked", "Travar horário", f.locked),
@@ -95,6 +102,9 @@ impl Ui {
             }
             Task(t) => {
                 self.text(t.p.name());
+                self.text(
+                    "Faça a tarefa ao longo do dia. A duração é opcional e não reserva horário.",
+                );
                 self.select(
                     "frequency",
                     "Repetição",
@@ -158,7 +168,9 @@ impl Ui {
                 self.weekly(f);
                 self.text("Nos ciclos mensais e anuais vale o dia inicial, limitado ao último dia do mês.");
                 self.head("Exceções");
-                self.text("Uma exceção substitui ou cancela todos os horários da data.");
+                self.text(
+                    "Uma exceção marca um horário específico ou cancela as ocorrências da data.",
+                );
                 for (d, v) in &s.exceptions {
                     self.text(format!(
                         "{} · {}",
@@ -171,8 +183,10 @@ impl Ui {
                 }
                 self.input("exdate", "Data da exceção", &f.exdate, "date");
                 self.check("cancel", "Cancelar apenas nessa data", f.cancel);
+                self.0.push(json!(["when", "exceptionTime"]));
                 self.input("exfrom", "Novo início", &f.exfrom, "time");
                 self.input("exto", "Novo fim", &f.exto, "time");
+                self.0.push(json!(["when", ""]));
                 self.button("Incluir exceção na edição", "except");
             }
             Split(_) => self.input(

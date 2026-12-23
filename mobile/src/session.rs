@@ -54,6 +54,7 @@ fn bind(f: &mut Form, v: &Value, data: &Data) -> Result<()> {
     f.locked = checked(v, "locked");
     f.flag = checked(v, "flag");
     f.full = checked(v, "full");
+    f.flexible = checked(v, "flexible");
     f.cancel = checked(v, "cancel");
     f.icon = index(v, "icon", ICONS.len())?;
     f.unit = index(v, "unit", 4)?;
@@ -273,11 +274,13 @@ impl Session {
             "newseries"=>self.form=Some(Form::fixed(&self.data,self.date)),
             "task"=>self.form=Some(Form::new(What::Task(task()?))),
             "tick"=>{let mut t=task()?;ensure!(t.rule.is_none(),"Escolha uma data.");t.done=!t.done;return self.commit(Action::Task(t))}
-            "plus"|"minus"=>{
-                let (key,day)=arg.split_once(':').context("Data da tarefa ausente.")?;
+            "plus"|"minus"|"fixed_plus"|"fixed_minus"=>{
+                let (key,day)=arg.split_once(':').context("Data ausente.")?;
                 let date=parse_day(day)?;
                 ensure!(p.contains(date),"Escolha um dia deste período.");
-                return self.commit(Action::Progress(key.parse()?,date,if cmd=="plus"{1}else{-1}))
+                let delta=if cmd.ends_with("plus"){1}else{-1};
+                return self.commit(if cmd.starts_with("fixed_"){Action::FixedProgress(key.parse()?,date,delta)}
+                    else{Action::Progress(key.parse()?,date,delta)})
             }
             "del_task"=>{
                 let t=task()?;

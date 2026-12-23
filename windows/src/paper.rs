@@ -164,15 +164,17 @@ impl Layout {
             10.5,
         );
         if entry.goal > 1 {
-            self.row(&format!("Progresso · {}", entry.progress()), None, 10.);
-            // Uma caixa para cada execução pendente na folha de papel.
-            let left = entry.goal - entry.done;
-            for start in (0..left).step_by(15) {
-                self.row(&"[ ] ".repeat((left - start).min(15) as usize), None, 10.);
-            }
+            self.progress(entry.progress(), entry.goal - entry.done);
         }
         if !t.note.is_empty() {
             self.row(&format!("Nota · {}", t.note), None, 10.5)
+        }
+    }
+    fn progress(&mut self, label: String, left: i32) {
+        self.row(&format!("Progresso · {label}"), None, 10.);
+        // Uma caixa para cada execução pendente na folha de papel.
+        for start in (0..left).step_by(15) {
+            self.row(&"[ ] ".repeat((left - start).min(15) as usize), None, 10.);
         }
     }
     fn totals(&mut self, v: Vec<String>) {
@@ -205,6 +207,7 @@ pub fn layout(data: &Data, p: Period, blocks: &[Block], lines: &[Line]) -> Resul
         )
     }
     let tasks = data.checklist(p);
+    let flexible = data.flexible(p);
     let mut sums = Map::<String, i32>::new();
     if p.kind == 0 {
         if !lines.is_empty() {
@@ -269,6 +272,24 @@ pub fn layout(data: &Data, p: Period, blocks: &[Block], lines: &[Line]) -> Resul
                     Some(b.done()),
                     10.5,
                 )
+            }
+        }
+        for e in flexible.iter().filter(|e| e.day == d) {
+            if p.kind == 1 && !section {
+                out.section(&Period::daily(d).name());
+                section = true;
+            }
+            out.row(
+                &format!(
+                    "[Fixo sem horário] {} · {}",
+                    data.cat(e.series.cat),
+                    e.series.title
+                ),
+                Some(e.done == e.goal),
+                10.5,
+            );
+            if e.goal > 1 {
+                out.progress(e.progress(), e.goal - e.done);
             }
         }
         for t in tasks.iter().filter(|t| t.day == Some(d)) {

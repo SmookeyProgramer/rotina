@@ -22,7 +22,9 @@ Agenda pessoal em português para Windows e Android. Funciona sem conta e sem in
 Em **Repetição**, escolha um dia específico ou um ciclo em dias, semanas, meses ou anos. Para três vezes por semana, selecione **Semanas**, intervalo **1**, uma vez por dia e o botão **3**. Ajuste os dias sugeridos. Com duas execuções por dia, a mesma seleção dá seis execuções por semana completa. As datas de vigência limitam a primeira e a última semana.
 
 - Em uma tarefa, a duração vale para cada execução. **+1** registra uma execução e **−1** desfaz uma marcação na data escolhida. No celular, use **+1 execução** e **Desfazer 1**.
-- Em um compromisso fixo, defina o primeiro horário e informe os outros inícios em ordem, separados por vírgula. Deixe o campo em branco para distribuir os horários automaticamente. Cada ocorrência pode ser concluída em separado.
+- Em **Compromissos fixos → Novo compromisso**, marque **Sem horário** ou apague os dois horários. O compromisso aparece na agenda, na checklist e no PDF nos dias escolhidos. Marque as execuções ao longo do dia. O tempo livre permanece disponível para o gerador. Uma exceção pode cancelar o compromisso ou reservar um horário em uma data específica.
+- Para reservar tempo, mantenha **Sem horário** desmarcado e informe início e fim. Se houver mais de uma execução, separe os outros inícios por vírgulas ou deixe esse campo vazio para distribuí-los automaticamente. **Dia completo** reserva 24 horas.
+- As tarefas aceitam duração em branco. A duração informada serve para comparar o tempo estimado com a cota da categoria.
 - Para encerrar uma repetição mantendo o histórico, defina a data final. Excluir uma série de tarefas remove também seu progresso após confirmação. Apagar a checklist de um dia omite as repetições somente nessa data e mantém os outros dias.
 
 ### Imprimir e salvar PDF
@@ -49,7 +51,7 @@ O [pacote do Windows](windows/Cargo.toml) usa a biblioteca SQLite do sistema. O 
 & '.\windows\Compilar.ps1' -SemRede -Verificar
 ~~~
 
-Os pacotes locais ficam em `windows/dist/0.5.1`. A verificação compara os executáveis, confere os atalhos do instalador, gera capturas e valida os PDFs de teste.
+Os pacotes locais ficam em `windows/dist/0.6.0`. A verificação compara os executáveis, confere os atalhos do instalador, gera capturas e valida os PDFs de teste.
 
 ### Android 8 ou posterior
 
