@@ -81,6 +81,7 @@ public final class RotinaActivity extends Activity {
         lock(true);
         ++generation;
         final int scroll = (views != null && (cmd.startsWith("tick:") || cmd.startsWith("done:")
+            || cmd.startsWith("plus:") || cmd.startsWith("minus:")
             || cmd.startsWith("up:") || cmd.startsWith("down:") || cmd.startsWith("omit:")
             || cmd.equals("except") || cmd.startsWith("unexcept:"))) ? views.scroll.getScrollY() : 0;
         WORKER.execute(() -> {

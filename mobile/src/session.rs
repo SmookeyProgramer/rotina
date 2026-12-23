@@ -24,6 +24,7 @@ pub struct Session {
     pub draft: Option<Vec<Line>>,
     pub undo: bool,
     pub page: usize,
+    pub show_archived: bool,
     pub copied: Option<Quotas>,
     pending: Option<Action>,
     cache: PathBuf,
@@ -45,7 +46,11 @@ fn bind(f: &mut Form, v: &Value, data: &Data) -> Result<()> {
         f.cat = list[index(v, "cat", list.len())?]
     }
     macro_rules! field { ($($k:ident),+) => { $(if let Some(s)=v[stringify!($k)].as_str(){f.$k=s.trim().into();})+ } }
-    field!(name, start, end, date, until, note, max, duration, exdate, exfrom, exto);
+    field!(
+        name, start, end, date, until, note, max, duration, exdate, exfrom, exto, since, interval,
+        times, extra
+    );
+    f.frequency = index(v, "frequency", crate::form::FREQUENCIES.len())?;
     f.locked = checked(v, "locked");
     f.flag = checked(v, "flag");
     f.full = checked(v, "full");
@@ -89,6 +94,7 @@ impl Session {
             draft: None,
             undo: false,
             page: 0,
+            show_archived: false,
             copied: None,
             pending: None,
             cache: cache.into(),
@@ -99,6 +105,7 @@ impl Session {
     }
     fn reset(&mut self) {
         self.page = 0;
+        self.show_archived = false;
         self.form = None;
         self.proposal = None;
         self.draft = None;
@@ -201,7 +208,7 @@ impl Session {
             self.data
                 .tasks
                 .iter()
-                .find(|t| t.id.to_string() == arg && t.p == p)
+                .find(|t| t.id.to_string() == arg && !t.entries(p).is_empty())
                 .cloned()
                 .context("Tarefa ausente.")
         };
@@ -258,14 +265,25 @@ impl Session {
             "page"=>self.page=pos()?,
             "notes"=>return self.commit(Action::Note(self.date,text(v,"notes").to_owned())),
             "settings"=>return self.ask(Action::Settings([5,10,15,30][index(v,"step",4)?],index(v,"week",7)? as i32+1),"Salvar ajustes? As datas antigas continuarão no histórico."),
+            "new"|"newseries" if !self.data.has_categories()=>self.form=Some(Form::new_category()),
             "new"=>self.form=Some(Form::block(&self.data,self.date)),
             "newtask"=>self.form=Some(Form::task(p,id()?)),
-            "newcat"=>self.form=Some(Form::new(What::Cat(Cat{color:"#147566".into(),..Default::default()}))),
+            "newcat"=>self.form=Some(Form::new_category()),
+            "archived"=>self.show_archived=!self.show_archived,
             "newseries"=>self.form=Some(Form::fixed(&self.data,self.date)),
             "task"=>self.form=Some(Form::new(What::Task(task()?))),
-            "tick"=>{let mut t=task()?;t.done=!t.done;return self.commit(Action::Task(t))}
-            "del_task"=>return self.ask(Action::DeleteTask(task()?.id),"Excluir esta tarefa?"),
-            "clear"=>return self.ask(Action::Clear(p),"Apagar apenas a checklist deste dia? A agenda e as outras listas serão preservadas."),
+            "tick"=>{let mut t=task()?;ensure!(t.rule.is_none(),"Escolha uma data.");t.done=!t.done;return self.commit(Action::Task(t))}
+            "plus"|"minus"=>{
+                let (key,day)=arg.split_once(':').context("Data da tarefa ausente.")?;
+                let date=parse_day(day)?;
+                ensure!(p.contains(date),"Escolha um dia deste período.");
+                return self.commit(Action::Progress(key.parse()?,date,if cmd=="plus"{1}else{-1}))
+            }
+            "del_task"=>{
+                let t=task()?;
+                return self.ask(Action::DeleteTask(t.id),if t.rule.is_some(){"Excluir a série inteira e seu progresso em todas as datas?"}else{"Excluir esta tarefa?"})
+            }
+            "clear"=>return self.ask(Action::Clear(p),"Excluir tarefas deste dia e omitir as repetições nesta data? As demais datas e listas serão mantidas."),
             "cat"=>self.form=Some(Form::new(What::Cat(cat()?))),
             "transfer"=>self.form=Some(Form::new(What::Transfer(cat()?.id))),
             "del_cat"=>return self.ask(Action::RemoveCat(cat()?.id,None),"Excluir a categoria sem vínculos?"),

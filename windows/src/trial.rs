@@ -5,8 +5,21 @@ use crate::{
 };
 use anyhow::Result;
 use std::path::Path;
+// Apenas ensaios isolados e testes de compatibilidade com as versões anteriores.
+pub fn categories(db: &rusqlite::Connection) -> Result<()> {
+    db.execute_batch(
+        "INSERT INTO categorias(id, nome, cor) VALUES
+    (1,'Sono','#45558C'),
+    (2,'Estudo','#12685C'),
+    (3,'Alimentação','#994C16'),
+    (4,'Tempo livre','#6B4B88'),
+    (5,'Hobby','#9B3458');",
+    )?;
+    Ok(())
+}
 pub fn sample(path: &Path, dir: &Path) -> Result<()> {
     let mut db = db::open(path)?;
+    categories(&db)?;
     let d = today();
     let p = Period::daily(d);
     let w = Period::new(1, d, 1);
@@ -17,6 +30,7 @@ pub fn sample(path: &Path, dir: &Path) -> Result<()> {
     let mut b2 = Block::new(5, d, 1035, 45);
     b2.name = "Prática de violão".into();
     let s = Series {
+        extra: vec![1110],
         id: 0,
         cat: 2,
         title: "Encontro de estudo".into(),
@@ -40,6 +54,7 @@ pub fn sample(path: &Path, dir: &Path) -> Result<()> {
         Action::save(b2),
         Action::SaveSeries(s),
         Action::Task(Task {
+            rule: None,
             id: 0,
             p,
             cat: 2,
@@ -51,6 +66,7 @@ pub fn sample(path: &Path, dir: &Path) -> Result<()> {
             done: true,
         }),
         Action::Task(Task {
+            rule: None,
             id: 0,
             p: w,
             cat: 0,
@@ -65,7 +81,15 @@ pub fn sample(path: &Path, dir: &Path) -> Result<()> {
     ] {
         db::apply(&mut db, &a, rev)?;
     }
-    let data = db::load(&db)?;
+    let mut recurring = crate::form::Form::task(p, 0);
+    recurring.name = "Pausa para alongar".into();
+    recurring.times = "3".into();
+    recurring.frequency = 2;
+    recurring.duration = "5".into();
+    let action = recurring.make(&db::load(&db)?)?.0;
+    let saved = db::apply(&mut db, &action, rev)?;
+    let id = saved.tasks.last().unwrap().id;
+    let data = db::apply(&mut db, &Action::Progress(id, d, 1), rev)?;
     for period in [p, w] {
         let blocks = data.projected(period);
         let draft = paper::draft(&data, period, &blocks);

@@ -1,4 +1,4 @@
--- Rotina | Etapa 1 | Migração 0 -> 1 para banco novo.
+-- Rotina | Esquema inicial da agenda.
 -- Uso avulso: executar com interrupção no primeiro erro e rollback em caso de falha.
 -- A moldura externa é para o SQLite autônomo. O adaptador que já possui
 -- a transação executa somente o corpo, comando a comando (gatilho inteiro).
@@ -228,16 +228,9 @@ CREATE TABLE anotacoes (
     texto TEXT NOT NULL CHECK (length(trim(texto)) > 0)
 );
 
--- Dados editáveis da primeira abertura. Os códigos de erro são traduzidos pela UI.
+-- A primeira abertura configura o calendário. As categorias são criadas pelo usuário.
 -- @comando
 INSERT INTO configuracoes(id) VALUES (1);
--- @comando
-INSERT INTO categorias(id, nome, cor) VALUES
-    (1,'Sono','#45558C'),
-    (2,'Estudo','#12685C'),
-    (3,'Alimentação','#994C16'),
-    (4,'Tempo livre','#6B4B88'),
-    (5,'Hobby','#9B3458');
 -- FIM DO CORPO
 
 PRAGMA user_version = 1;

@@ -1,12 +1,7 @@
 * text=auto
+*.rs text eol=lf
 *.java text eol=lf
 *.sql text eol=lf
-*.properties text eol=lf
-*.gradle text eol=lf
-*.jar binary
-*.ttf binary
+*.xml text eol=lf
+*.ico binary
 *.bat text eol=crlf
-*.css text eol=lf
-*.fxml text eol=lf
-gradlew text eol=lf
-gradlew.bat text eol=crlf

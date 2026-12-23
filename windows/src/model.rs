@@ -194,6 +194,7 @@ impl Cat {
 }
 #[derive(Clone, Debug)]
 pub struct Task {
+    pub rule: Option<TaskRule>,
     pub id: Id,
     pub p: Period,
     pub cat: Id,
@@ -284,6 +285,7 @@ impl Block {
 pub type Exceptions = Map<Day, Option<(i32, i32)>>;
 #[derive(Clone, Debug)]
 pub struct Series {
+    pub extra: Vec<i32>,
     pub id: Id,
     pub cat: Id,
     pub title: String,
@@ -297,7 +299,71 @@ pub struct Series {
     pub base: Day,
     pub exceptions: Exceptions,
 }
-impl Series {
+#[derive(Clone, Debug, PartialEq)]
+pub struct Calendar {
+    pub start: Day,
+    pub end: Option<Day>,
+    pub unit: usize,
+    pub every: i32,
+    pub base: Day,
+    pub mask: i32,
+}
+impl Calendar {
+    pub fn validate(&self) -> Result<()> {
+        ensure!(
+            self.base <= self.start
+                && self.end.is_none_or(|x| x >= self.start)
+                && (1..=127).contains(&self.mask)
+                && (1..=9999).contains(&self.every)
+                && self.unit < 4,
+            "Confira o intervalo, as datas e os dias da semana."
+        );
+        ensure!(
+            self.next(self.start).is_some(),
+            "Não há nenhuma ocorrência nas datas escolhidas."
+        );
+        Ok(())
+    }
+    pub fn description(&self, times: i32) -> String {
+        if self.end == Some(self.start) {
+            return format!("{} · {times}x", date(self.start));
+        }
+        let cycle = if self.every == 1 {
+            ["Todo dia", "Toda semana", "Todo mês", "Todo ano"][self.unit].to_owned()
+        } else {
+            format!(
+                "A cada {} {}",
+                self.every,
+                ["dias", "semanas", "meses", "anos"][self.unit]
+            )
+        };
+        if self.unit == 1 {
+            let days = DAYS
+                .iter()
+                .enumerate()
+                .filter_map(|(i, s)| (self.mask & (1 << i) != 0).then_some(*s))
+                .collect::<Vec<_>>();
+            let unit = if self.every == 1 {
+                "por semana"
+            } else {
+                "na semana ativa"
+            };
+            let total = times * days.len() as i32;
+            let prefix = if self.every == 1 {
+                String::new()
+            } else {
+                format!("{cycle} · ")
+            };
+            let selected = if days.len() == 7 {
+                "todos os dias".to_owned()
+            } else {
+                days.join(", ")
+            };
+            format!("{prefix}{total}x {unit} · {selected} · {times}x por dia")
+        } else {
+            format!("{cycle} · {times}x por dia")
+        }
+    }
     pub fn next(&self, from: Day) -> Option<Day> {
         let d = self.start.max(from);
         if d.year() > 9999 || self.end.is_some_and(|x| d > x) {
@@ -332,6 +398,128 @@ impl Series {
         };
         (result.year() <= 9999 && self.end.is_none_or(|x| result <= x)).then_some(result)
     }
+}
+#[derive(Clone, Debug)]
+pub struct TaskRule {
+    pub calendar: Calendar,
+    pub goal: i32,
+    // -1 omite só esta data. As outras datas permanecem independentes.
+    pub counts: Map<Day, i32>,
+}
+impl TaskRule {
+    pub fn validate(&self) -> Result<()> {
+        self.calendar.validate()?;
+        ensure!(
+            (1..=999).contains(&self.goal),
+            "Informe de 1 a 999 vezes por dia."
+        );
+        for (&d, &n) in &self.counts {
+            ensure!((-1..=self.goal).contains(&n) && self.calendar.next(d)==Some(d),
+                "A mudança afetaria o registro de {}. Preserve as datas marcadas ou ajuste a quantidade.",date(d));
+        }
+        Ok(())
+    }
+}
+#[derive(Clone, Copy)]
+pub struct Tick<'a> {
+    pub task: &'a Task,
+    pub day: Option<Day>,
+    pub done: i32,
+    pub goal: i32,
+}
+impl Tick<'_> {
+    pub fn minutes(&self) -> i64 {
+        i64::from(self.task.minutes.unwrap_or_default()) * i64::from(self.goal)
+    }
+    pub fn progress(&self) -> String {
+        if self.done == self.goal {
+            format!("{} de {} · Concluída", self.done, self.goal)
+        } else if self.goal - self.done == 1 {
+            format!("{} de {} · Resta 1", self.done, self.goal)
+        } else {
+            format!(
+                "{} de {} · Restam {}",
+                self.done,
+                self.goal,
+                self.goal - self.done
+            )
+        }
+    }
+}
+impl Task {
+    pub fn entries(&self, p: Period) -> Vec<Tick<'_>> {
+        if let Some(r) = &self.rule {
+            let mut out = vec![];
+            let mut from = p.start;
+            while let Some(d) = r.calendar.next(from).filter(|x| *x < p.end()) {
+                let done = *r.counts.get(&d).unwrap_or(&0);
+                if done >= 0 {
+                    out.push(Tick {
+                        task: self,
+                        day: Some(d),
+                        done,
+                        goal: r.goal,
+                    })
+                }
+                from = day(d, 1);
+            }
+            out
+        } else if self.p == p || self.day.is_some_and(|d| p.contains(d)) {
+            vec![Tick {
+                task: self,
+                day: self.day,
+                done: i32::from(self.done),
+                goal: 1,
+            }]
+        } else {
+            vec![]
+        }
+    }
+}
+pub fn task_totals(entries: &[Tick<'_>]) -> (i64, i64) {
+    entries.iter().fold((0, 0), |(d, n), e| {
+        (d + i64::from(e.done), n + i64::from(e.goal))
+    })
+}
+impl Series {
+    pub fn calendar(&self) -> Calendar {
+        Calendar {
+            start: self.start,
+            end: self.end,
+            unit: self.unit,
+            every: self.every,
+            base: self.base,
+            mask: self.mask,
+        }
+    }
+    pub fn next(&self, from: Day) -> Option<Day> {
+        self.calendar().next(from)
+    }
+    pub fn starts(&self) -> impl Iterator<Item = i32> + '_ {
+        std::iter::once(self.t).chain(self.extra.iter().copied())
+    }
+    pub fn times(&self, d: Day) -> impl Iterator<Item = (i32, i32)> + '_ {
+        // Uma exceção substitui toda a programação dessa data.
+        let first = self.on(d);
+        let count = if first.is_some() && !self.exceptions.contains_key(&d) {
+            self.extra.len()
+        } else {
+            0
+        };
+        first
+            .into_iter()
+            .chain(self.extra[..count].iter().map(|&t| (t, self.n)))
+    }
+    pub fn summary(&self) -> String {
+        self.calendar().description(1 + self.extra.len() as i32)
+    }
+    pub fn hours_label(&self) -> String {
+        self.starts()
+            .map(|t| range(t, self.n))
+            .collect::<Vec<_>>()
+            .join("  ·  ")
+    }
+
     pub fn on(&self, d: Day) -> Option<(i32, i32)> {
         if self.next(d) != Some(d) {
             return None;
@@ -354,15 +542,26 @@ impl Series {
         }
         v
     }
-    pub fn block(&self, d: Day) -> Option<Block> {
-        let (t, n) = self.on(d)?;
+    fn block(&self, d: Day, t: i32, n: i32) -> Block {
         let mut b = Block::new(self.cat, d, t, n);
         b.name = self.title.clone();
         b.origin = "FIXO".into();
         b.fixed = Some(self.id);
-        Some(b)
+        b
     }
     pub fn validate(&self) -> Result<()> {
+        ensure!(
+            (0..1440).contains(&self.t) && (1..=1440).contains(&self.n),
+            "Confira os horários."
+        );
+        let mut previous = self.t;
+        for &t in &self.extra {
+            ensure!(
+                t >= previous + self.n && t < 1440,
+                "Os horários do mesmo compromisso se sobrepõem ou estão fora de ordem."
+            );
+            previous = t;
+        }
         ensure!(
             self.base <= self.start
                 && self.end.is_none_or(|x| x >= self.start)
@@ -396,7 +595,10 @@ impl Series {
                 .copied()
                 .chain(b.exceptions.keys().map(|d| day(*d, -diff)))
                 .collect();
-            if overlap(self.t, self.n, b.t, b.n) {
+            if self
+                .starts()
+                .any(|t| b.starts().any(|u| overlap(t, self.n, u, b.n)))
+            {
                 let mut x = self.start.max(day(b.start, -diff));
                 let cycle = |s: &Series| match s.unit {
                     0 => s.every,
@@ -424,12 +626,13 @@ impl Series {
             }
             for x in dates {
                 let y = day(x, diff);
-                if let (Some((t, n)), Some((u, k))) = (self.on(x), b.on(y)) {
-                    if overlap(t, n, u, k) {
-                        let d = x.max(y);
-                        result = Some(result.unwrap_or(d).min(d));
-                        break;
-                    }
+                if self
+                    .times(x)
+                    .any(|(t, n)| b.times(y).any(|(u, k)| overlap(t, n, u, k)))
+                {
+                    let d = x.max(y);
+                    result = Some(result.unwrap_or(d).min(d));
+                    break;
                 }
             }
         }
@@ -449,11 +652,32 @@ pub struct Data {
     pub gaps: Vec<(Day, i32, i32)>,
 }
 impl Data {
+    pub fn has_categories(&self) -> bool {
+        self.cats.values().any(|c| !c.archived)
+    }
+    pub fn fixed_label(&self, b: &Block) -> String {
+        let Some(id) = b.fixed else {
+            return String::new();
+        };
+        if let Some(s) = self.series.iter().find(|s| s.id == id) {
+            if !s.extra.is_empty() && !s.exceptions.contains_key(&b.d) {
+                if let Some(i) = s.starts().position(|t| t == b.t) {
+                    return format!("Fixo {}/{}", i + 1, 1 + s.extra.len());
+                }
+            }
+        }
+        "Fixo".to_owned()
+    }
     pub fn cat(&self, id: Id) -> &str {
         self.cats
             .get(&id)
             .map(|c| c.name.as_str())
             .unwrap_or("Tarefas avulsas")
+    }
+    pub fn checklist(&self, p: Period) -> Vec<Tick<'_>> {
+        let mut entries: Vec<_> = self.tasks.iter().flat_map(|t| t.entries(p)).collect();
+        entries.sort_by_key(|t| t.day);
+        entries
     }
     pub fn projected(&self, p: Period) -> Vec<Block> {
         let mut v: Vec<_> = self
@@ -464,16 +688,17 @@ impl Data {
             .collect();
         let saved: Set<_> = v
             .iter()
-            .filter_map(|b| b.fixed.map(|id| (id, b.d)))
+            .filter_map(|b| b.fixed.map(|id| (id, b.d, b.t)))
             .collect();
         let mut id = 0;
         for s in &self.series {
             for i in -1..p.days() {
                 let d = day(p.start, i);
-                if saved.contains(&(s.id, d)) {
-                    continue;
-                }
-                if let Some(mut b) = s.block(d) {
+                for (t, n) in s.times(d) {
+                    if saved.contains(&(s.id, d, t)) {
+                        continue;
+                    }
+                    let mut b = s.block(d, t, n);
                     if b.minutes(p) > 0 {
                         id -= 1;
                         b.id = id;

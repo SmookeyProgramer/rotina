@@ -5,10 +5,12 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
-const MIG: [&str; 3] = [
+const MIG: [&str; 5] = [
     include_str!("../resources/sql/V001.sql"),
     include_str!("../resources/sql/V002.sql"),
     include_str!("../resources/sql/V003.sql"),
+    include_str!("../resources/sql/V004.sql"),
+    include_str!("../resources/sql/V005.sql"),
 ];
 fn version(db: &Db) -> Result<usize> {
     Ok(db.query_row("PRAGMA user_version", [], |r| r.get(0))?)
@@ -44,7 +46,7 @@ pub fn open(path: &Path) -> Result<Db> {
             "Este banco não pertence ao Rotina."
         )
     }
-    if v > 0 && v < 3 {
+    if v > 0 && v < MIG.len() {
         verify_schema(&db)?;
         let path = path.with_file_name(format!(
             "antes-do-Rust-v{}-{}.db",
@@ -54,7 +56,7 @@ pub fn open(path: &Path) -> Result<Db> {
         export(&db, &path)?;
     }
     db.execute_batch("PRAGMA journal_mode=WAL;")?;
-    migrate(&mut db, 3)?;
+    migrate(&mut db, MIG.len())?;
     Ok(db)
 }
 fn schema(db: &Db) -> Result<Vec<(String, String, String)>> {
@@ -70,7 +72,10 @@ fn schema(db: &Db) -> Result<Vec<(String, String, String)>> {
 }
 fn verify_schema(db: &Db) -> Result<()> {
     let v = version(db)?;
-    ensure!((1..=3).contains(&v), "Formato de backup incompatível.");
+    ensure!(
+        (1..=MIG.len()).contains(&v),
+        "Formato de backup incompatível."
+    );
     let mut check = Db::open_in_memory()?;
     migrate(&mut check, v)?;
     ensure!(
@@ -94,7 +99,7 @@ pub fn read_copy(path: &Path) -> Result<Db> {
     verify_schema(&src)?;
     let mut copy = Db::open_in_memory()?;
     copy_db(&src, &mut copy)?;
-    migrate(&mut copy, 3)?;
+    migrate(&mut copy, MIG.len())?;
     load(&copy)?.validate_series()?;
     Ok(copy)
 }
@@ -167,6 +172,14 @@ let c=Cat{id:r.get(0)?,name:r.get(1)?,color:r.get(2)?,archived:r.get(3)?,from:r.
 let p=Period{kind:index(&TYPES,r.get(0)?)?,start:r.get(1)?};
 let entry=data.plans.entry(p).or_default();if let Some(cat)=r.get(2)?{entry.insert(cat,r.get(3)?);}
 });
+    let mut extras = Map::<Id, Vec<i32>>::new();
+    rows!(
+        "SELECT compromisso_id,inicio_min FROM horarios_fixos ORDER BY inicio_min",
+        r,
+        {
+            extras.entry(r.get(0)?).or_default().push(r.get(1)?);
+        }
+    );
     let mut exceptions = Map::<Id, Exceptions>::new();
     rows!(
         "SELECT compromisso_id,data_ocorrencia,acao,inicio_min,duracao_min FROM excecoes_fixas",
@@ -183,15 +196,29 @@ let entry=data.plans.entry(p).or_default();if let Some(cat)=r.get(2)?{entry.inse
         }
     );
     rows!("SELECT id,categoria_id,titulo,dias_mascara,inicio_min,duracao_min,vigente_desde,vigente_ate,coalesce(unidade,'SEMANA'),coalesce(intervalo,1),coalesce(referencia,vigente_desde) FROM compromissos_fixos LEFT JOIN repeticoes_fixas ON id=compromisso_id ORDER BY vigente_desde,id",r,{
-let id=r.get(0)?;let s=Series{id,cat:r.get(1)?,title:r.get(2)?,mask:r.get(3)?,t:r.get(4)?,n:r.get(5)?,start:r.get(6)?,end:r.get(7)?,unit:index(&UNITS,r.get(8)?)?,every:r.get(9)?,base:r.get(10)?,exceptions:exceptions.remove(&id).unwrap_or_default()};s.validate()?;data.series.push(s);});
+let id=r.get(0)?;let s=Series{id,extra:extras.remove(&id).unwrap_or_default(),cat:r.get(1)?,title:r.get(2)?,mask:r.get(3)?,t:r.get(4)?,n:r.get(5)?,start:r.get(6)?,end:r.get(7)?,unit:index(&UNITS,r.get(8)?)?,every:r.get(9)?,base:r.get(10)?,exceptions:exceptions.remove(&id).unwrap_or_default()};s.validate()?;data.series.push(s);});
 
     let mut real = Map::<Id, Vec<Part>>::new();
     rows!("SELECT bloco_id,dia,minutos,inicio_real,fim_real,fuso FROM realizado_diario ORDER BY bloco_id,dia",r,{
 real.entry(r.get(0)?).or_default().push(Part{d:r.get(1)?,n:r.get(2)?,from:r.get(3)?,to:r.get(4)?,zone:r.get(5)?});});
     rows!("SELECT id,categoria_id,data_inicio,inicio_min,duracao_min,titulo,descricao,origem,compromisso_id,editado,travado FROM blocos ORDER BY data_inicio,inicio_min",r,{
 let id=r.get(0)?;data.blocks.push(Block{id,cat:r.get(1)?,d:r.get(2)?,t:r.get(3)?,n:r.get(4)?,name:r.get(5)?,note:r.get(6)?,origin:r.get(7)?,fixed:r.get(8)?,edited:r.get(9)?,locked:r.get(10)?,actual:real.remove(&id).unwrap_or_default()});});
+    let mut progress = Map::<Id, Map<Day, i32>>::new();
+    rows!("SELECT tarefa_id,dia,feitas FROM progresso_tarefas", r, {
+        progress
+            .entry(r.get(0)?)
+            .or_default()
+            .insert(r.get(1)?, r.get(2)?);
+    });
+    let mut rules = Map::<Id, TaskRule>::new();
+    rows!("SELECT tarefa_id,desde,ate,referencia,unidade,intervalo,dias,vezes FROM repeticoes_tarefas",r,{
+        let id=r.get(0)?;
+        let rule=TaskRule{calendar:Calendar{start:r.get(1)?,end:r.get(2)?,base:r.get(3)?,unit:index(&UNITS,r.get(4)?)?,every:r.get(5)?,mask:r.get(6)?},goal:r.get(7)?,counts:progress.remove(&id).unwrap_or_default()};
+        rule.validate()?;
+        rules.insert(id,rule);
+    });
     rows!("SELECT id,tipo,inicio,categoria_id,dia,titulo,nota,icone,minutos,concluida FROM tarefas ORDER BY id",r,{
-let key:String=r.get(7)?;let task=Task{id:r.get(0)?,p:Period{kind:index(&TYPES,r.get(1)?)?,start:r.get(2)?},cat:r.get::<_,Option<Id>>(3)?.unwrap_or(0),day:r.get(4)?,title:r.get(5)?,note:r.get(6)?,icon:ICONS.iter().position(|(k,_)|*k==key).context("Ícone inválido.")?,minutes:r.get(8)?,done:r.get(9)?};data.tasks.push(task);});
+let key:String=r.get(7)?;let task=Task{rule:rules.remove(&r.get::<_,Id>(0)?),id:r.get(0)?,p:Period{kind:index(&TYPES,r.get(1)?)?,start:r.get(2)?},cat:r.get::<_,Option<Id>>(3)?.unwrap_or(0),day:r.get(4)?,title:r.get(5)?,note:r.get(6)?,icon:ICONS.iter().position(|(k,_)|*k==key).context("Ícone inválido.")?,minutes:r.get(8)?,done:r.get(9)?};data.tasks.push(task);});
     rows!("SELECT dia,texto FROM anotacoes", r, {
         data.notes.insert(r.get(0)?, r.get(1)?);
     });
@@ -212,6 +239,7 @@ pub enum Action {
     Plan(Period, Option<Quotas>),
     Task(Task),
     DeleteTask(Id),
+    Progress(Id, Day, i32),
     Clear(Period),
     SaveSeries(Series),
     Stop(Series),
@@ -301,6 +329,9 @@ fn series(db: &Db, s: &Series) -> Result<()> {
         ],
     )?;
     let id = db.last_insert_rowid();
+    for &t in &s.extra {
+        db.execute("INSERT INTO horarios_fixos VALUES(?,?)", params![id, t])?;
+    }
     if s.unit != 1 || s.every != 1 {
         db.execute(
             "INSERT INTO repeticoes_fixas VALUES(?,?,?,?)",
@@ -330,7 +361,7 @@ fn check_fixed(b: &Block, series: &[Series]) -> Result<()> {
     for s in series {
         for offset in -1..=1 {
             let d = day(b.d, offset);
-            if let Some((t, n)) = s.on(d) {
+            for (t, n) in s.times(d) {
                 ensure!(
                     b.t >= offset * 1440 + t + n || b.t + b.n <= offset * 1440 + t,
                     "Conflito com {} em {}.",
@@ -484,15 +515,87 @@ pub fn apply(db: &mut Db, action: &Action, external: i64) -> Result<Data> {
                     && !t.title.trim().is_empty(),
                 "Confira o título, a duração e a data da tarefa."
             );
+            if let Some(rule) = &t.rule {
+                rule.validate()?;
+                ensure!(
+                    t.minutes.is_none_or(|n| n * rule.goal <= 1440),
+                    "A soma das durações desta tarefa ultrapassa 24 horas por dia."
+                );
+            }
             db.execute("INSERT INTO tarefas VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET categoria_id=excluded.categoria_id,dia=excluded.dia,titulo=excluded.titulo,nota=excluded.nota,icone=excluded.icone,minutos=excluded.minutos,concluida=excluded.concluida",params![(t.id!=0).then_some(t.id),TYPES[t.p.kind],t.p.start,(t.cat!=0).then_some(t.cat),t.day,t.title.trim(),t.note,ICONS[t.icon].0,t.minutes,t.done])?;
+            let id = if t.id == 0 {
+                db.last_insert_rowid()
+            } else {
+                t.id
+            };
+            if let Some(r) = &t.rule {
+                let c = &r.calendar;
+                db.execute("INSERT INTO repeticoes_tarefas VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(tarefa_id) DO UPDATE SET desde=excluded.desde,ate=excluded.ate,referencia=excluded.referencia,unidade=excluded.unidade,intervalo=excluded.intervalo,dias=excluded.dias,vezes=excluded.vezes",params![id,c.start,c.end,c.base,UNITS[c.unit],c.every,c.mask,r.goal])?;
+                if t.id != 0 {
+                    for (&d, &n) in &r.counts {
+                        db.execute(
+                            "INSERT OR IGNORE INTO progresso_tarefas VALUES(?,?,?)",
+                            params![id, d, n],
+                        )?;
+                    }
+                }
+            } else if t.id != 0 {
+                ensure!(
+                    !db.prepare("SELECT 1 FROM progresso_tarefas WHERE tarefa_id=? AND feitas>0")?
+                        .exists([id])?,
+                    "Há realizações salvas. Encerre a repetição definindo a data final."
+                );
+                db.execute("DELETE FROM repeticoes_tarefas WHERE tarefa_id=?", [id])?;
+            }
+        }
+        Action::Progress(id, d, delta) => {
+            let data = load(db)?;
+            let task = data
+                .tasks
+                .iter()
+                .find(|t| t.id == *id)
+                .context("Tarefa ausente.")?;
+            let rule = task.rule.as_ref().context("Tarefa sem repetição.")?;
+            ensure!(
+                rule.calendar.next(*d) == Some(*d),
+                "Este dia não pertence à repetição."
+            );
+            let before = *rule.counts.get(d).unwrap_or(&0);
+            ensure!(
+                before >= 0 && matches!(delta, -1 | 1),
+                "Registro de tarefa inválido."
+            );
+            let value = before + delta;
+            ensure!(
+                (0..=rule.goal).contains(&value),
+                "Quantidade fora da meta diária."
+            );
+            if value == 0 {
+                db.execute(
+                    "DELETE FROM progresso_tarefas WHERE tarefa_id=? AND dia=?",
+                    params![id, d],
+                )?;
+            } else {
+                db.execute("INSERT INTO progresso_tarefas VALUES(?,?,?) ON CONFLICT(tarefa_id,dia) DO UPDATE SET feitas=excluded.feitas",params![id,d,value])?;
+            }
         }
         Action::DeleteTask(id) => {
             db.execute("DELETE FROM tarefas WHERE id=?", [id])?;
         }
         Action::Clear(p) => {
             ensure!(p.kind == 0, "Escolha um dia.");
+            for task in load(db)?
+                .tasks
+                .iter()
+                .filter(|t| t.rule.is_some() && !t.entries(*p).is_empty())
+            {
+                db.execute(
+                    "INSERT OR REPLACE INTO progresso_tarefas VALUES(?,?,-1)",
+                    params![task.id, p.start],
+                )?;
+            }
             db.execute(
-                "DELETE FROM tarefas WHERE tipo='DIA' AND inicio=?",
+                "DELETE FROM tarefas WHERE tipo='DIA' AND inicio=? AND id NOT IN (SELECT tarefa_id FROM repeticoes_tarefas)",
                 [p.start],
             )?;
         }
@@ -529,10 +632,9 @@ pub fn apply(db: &mut Db, action: &Action, external: i64) -> Result<Data> {
             for b in save {
                 if let Some(id) = b.fixed {
                     ensure!(
-                        before
-                            .series
-                            .iter()
-                            .any(|s| s.id == id && s.cat == b.cat && s.on(b.d) == Some((b.t, b.n))),
+                        before.series.iter().any(|s| s.id == id
+                            && s.cat == b.cat
+                            && s.times(b.d).any(|h| h == (b.t, b.n))),
                         "Ajuste o horário na série fixa."
                     );
                 } else {

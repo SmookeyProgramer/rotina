@@ -25,6 +25,66 @@ final class Views {
     private LinearLayout header;
     private Button saveQuota;
     private int firstWeekday;
+    private final Map<View,String> conditional=new LinkedHashMap<>();
+    private final List<Button> presets=new ArrayList<>();
+    private TextView weeklyTotal;
+    private void updateTotal(){
+        int count=0;
+        for(int i=0;i<7;i++)if(((CheckBox)fields.get("w"+i)).isChecked())count++;
+        int n=0;
+        try {n=Integer.parseInt(((EditText)fields.get("times")).getText().toString());}
+        catch(NumberFormatException ignored){}
+        for(int i=0;i<presets.size();i++){
+            Button b=presets.get(i);
+            boolean active=count==i+1;
+            if(b.isSelected()!=active){
+                b.setSelected(active);
+                surface(b,active?tint:buttonFill,active?accent:edge);
+                b.setTextColor(active?accent:ink);
+            }
+        }
+        weeklyTotal.setText(count==0?"Marque pelo menos um dia da semana.":n<1||n>999?"Confira quantas vezes por dia.":
+            (count*n)+"x na semana ativa · "+n+"x em cada dia marcado");
+    }
+    private void setupFrequency(){
+        boolean task=fields.containsKey("frequency");
+        Spinner unit=(Spinner)fields.get(task?"frequency":"unit");
+        java.util.function.IntConsumer show=pos->{
+            for(Map.Entry<View,String> item:conditional.entrySet()){
+                boolean visible;
+                switch(item.getValue()){
+                    case "slots":continue;
+                    case "once":visible=pos==0;break;
+                    case "multiple":visible=pos>0;break;
+                    case "cycle":visible=pos>=2;break;
+                    default:visible=pos==(task?3:1);
+                }
+                item.getKey().setVisibility(visible?View.VISIBLE:View.GONE);
+            }
+        };
+        show.accept(unit.getSelectedItemPosition());
+        unit.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
+            public void onItemSelected(AdapterView<?> p,View v,int pos,long id){show.accept(pos);}
+            public void onNothingSelected(AdapterView<?> p){}
+        });
+        for(int i=0;i<7;i++)((CheckBox)fields.get("w"+i)).setOnCheckedChangeListener((b,c)->updateTotal());
+        EditText times=(EditText)fields.get("times");
+        Runnable update=()->{
+            if(fields.containsKey("extra")){
+                boolean many=!"1".equals(times.getText().toString().trim());
+                for(Map.Entry<View,String> item:conditional.entrySet()){
+                    if("slots".equals(item.getValue()))item.getKey().setVisibility(many?View.VISIBLE:View.GONE);
+                }
+            }
+            updateTotal();
+        };
+        times.addTextChangedListener(new TextWatcher(){
+            public void onTextChanged(CharSequence s,int p,int b,int c){}
+            public void beforeTextChanged(CharSequence s,int p,int b,int c){}
+            public void afterTextChanged(Editable s){update.run();}
+        });
+        update.run();
+    }
     private boolean formButtons;
     private final LinkedHashMap<String,View> fields = new LinkedHashMap<>();
     private final Map<String,TextView> details = new HashMap<>();
@@ -282,17 +342,26 @@ final class Views {
         switch(type) {
             case "form_buttons": formButtons=true;break;
             case "weekly": firstWeekday=body.getChildCount();break;
+            case "presets": {
+                JSONArray masks=x.getJSONArray(1);
+                LinearLayout row=null;
+                for(int i=0;i<masks.length();i++){
+                    if(i%4==0){row=stack(true);add(row);}
+                    int mask=masks.getInt(i);
+                    Button b=button(Integer.toString(i+1),"",false);
+                    b.setContentDescription((i+1)+(i==0?" dia por semana":" dias por semana"));
+                    b.setOnClickListener(v->{
+                        for(int j=0;j<7;j++)((CheckBox)fields.get("w"+j)).setChecked((mask&(1<<j))!=0);
+                    });
+                    presets.add(b);part(row,b);
+                }
+                weeklyTotal=label("",15,true);
+                weeklyTotal.setTextColor(accent);
+                add(weeklyTotal);
+                break;
+            }
             case "end_weekly": {
-                final int last=body.getChildCount();
-                Spinner units=(Spinner)fields.get("unit");
-                java.util.function.IntConsumer days=unit -> {
-                    for(int i=firstWeekday;i<last;i++)body.getChildAt(i).setVisibility(unit==1?View.VISIBLE:View.GONE);
-                };
-                days.accept(units.getSelectedItemPosition());
-                units.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
-                    public void onItemSelected(AdapterView<?> p,View v,int pos,long id){days.accept(pos);}
-                    public void onNothingSelected(AdapterView<?> p){}
-                });
+                for(int i=firstWeekday;i<body.getChildCount();i++)conditional.put(body.getChildAt(i),"weekly");
                 break;
             }
             case "head": {
@@ -413,7 +482,17 @@ final class Views {
         part(header,title);root.addView(header,MATCH,WRAP);
         View rule=new View(a);rule.setBackgroundColor(edge);root.addView(rule,MATCH,dp(1));
         JSONArray nodes=screen.getJSONArray("items");
-        for (int i=0;i<nodes.length();i++) node(nodes.getJSONArray(i));
+        String condition="";
+        for(int i=0;i<nodes.length();i++){
+            JSONArray item=nodes.getJSONArray(i);
+            if("when".equals(item.getString(0))){condition=item.getString(1);continue;}
+            int first=body.getChildCount();
+            node(item);
+            if(!condition.isEmpty()){
+                for(int j=first;j<body.getChildCount();j++)conditional.put(body.getChildAt(j),condition);
+            }
+        }
+        if(weeklyTotal!=null)setupFrequency();
         root.addView(scroll,new LinearLayout.LayoutParams(MATCH,0,1));
         LinearLayout nav=stack(true);nav.setPadding(dp(4),dp(4),dp(4),dp(4));nav.setBackgroundColor(0xff141415);
         JSONArray tabs=screen.getJSONArray("tabs");

@@ -1,5 +1,0 @@
-allprojects {
-    group = 'br.com.rotina'
-    version = '0.3.0'
-    repositories { mavenCentral() }
-}

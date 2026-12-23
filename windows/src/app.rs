@@ -642,6 +642,11 @@ impl App {
                     u.spinner();
                 } else {
                     match self.screen {
+                        0..=2 | 6 if !data.has_categories() => {
+                            if accent(u, "+  Criar categoria") {
+                                self.form = Some(Form::new_category())
+                            }
+                        }
                         0..=2 => {
                             if accent(u, "+  Novo bloco") {
                                 self.form = Some(Form::block(data, self.date))
@@ -654,10 +659,7 @@ impl App {
                         }
                         3 => {
                             if accent(u, "+  Nova categoria") {
-                                self.form = Some(Form::new(What::Cat(Cat {
-                                    color: "#147466".into(),
-                                    ..Default::default()
-                                })))
+                                self.form = Some(Form::new_category())
                             }
                         }
                         6 => {
@@ -1002,7 +1004,10 @@ impl App {
                             if u.button("Checklist").clicked() {
                                 self.go(5, 0, d)
                             }
-                            if blocks.is_empty() && u.button("Definir cotas").clicked() {
+                            if blocks.is_empty()
+                                && data.has_categories()
+                                && u.button("Definir cotas").clicked()
+                            {
                                 self.go(4, 0, d)
                             }
                         });
@@ -1019,7 +1024,11 @@ impl App {
                 if empty {
                     tip(
                         u,
-                        "Dia livre. Adicione um bloco ou gere horários pelas cotas do organograma.",
+                        if data.has_categories() {
+                            "Dia livre. Adicione um bloco ou gere horários pelas cotas do organograma."
+                        } else {
+                            "Crie uma categoria para agendar horários. A checklist já aceita tarefas avulsas."
+                        },
                     );
                 }
                 for &(date, t, end) in &data.gaps {
@@ -1033,6 +1042,20 @@ impl App {
                                 )
                             }
                         });
+                    }
+                }
+                let entries = data.checklist(span);
+                if !entries.is_empty() {
+                    u.separator();
+                    let (done, total) = task_totals(&entries);
+                    u.horizontal_wrapped(|u| {
+                        u.colored_label(GOLD, format!("Tarefas do dia · {done} de {total}"));
+                        if u.button("Abrir lista do dia").clicked() {
+                            self.go(5, 0, d);
+                        }
+                    });
+                    for e in entries.iter().filter(|e| e.done < e.goal) {
+                        u.label(format!("{}   ·   {} de {}", e.task.title, e.done, e.goal));
                     }
                 }
                 if p.kind == 0 {
@@ -1160,7 +1183,7 @@ impl App {
                 }
             }
             if b.fixed.is_some() {
-                tip(u, "Fixo")
+                tip(u, data.fixed_label(b))
             }
             if b.locked {
                 tip(u, "Travado")
@@ -1233,71 +1256,100 @@ impl App {
     }
 
     fn categories(&mut self, u: &mut Ui, data: &Data) {
-        for c in data.cats.values() {
+        if !data.has_categories() {
             card(u, |u| {
-                u.horizontal_wrapped(|u| {
-                    dot(u, c);
-                    u.strong(&c.name);
-                    if c.archived {
-                        tip(u, "Arquivada")
-                    }
-                    if u.button("Editar").clicked() {
-                        self.form = Some(Form::new(What::Cat(c.clone())))
-                    }
-                    if u.button(if c.archived { "Reativar" } else { "Arquivar" })
-                        .clicked()
-                    {
-                        let mut x = c.clone();
-                        x.archived = !x.archived;
-                        self.send(Action::Category(x))
-                    }
-                    if u.button("Transferir vínculos").clicked() {
-                        self.form = Some(Form::new(What::Transfer(c.id)))
-                    }
-                    if u.button("Excluir").clicked() {
-                        self.ask(
-                            Action::RemoveCat(c.id, None),
-                            "Excluir a categoria? Se houver vínculos, use Transferir ou Arquivar.",
-                        )
-                    }
-                });
-                let links = [
-                    data.blocks.iter().filter(|b| b.cat == c.id).count(),
-                    data.plans
-                        .values()
-                        .filter(|q| q.contains_key(&c.id))
-                        .count(),
-                    data.series.iter().filter(|s| s.cat == c.id).count(),
-                    data.tasks.iter().filter(|t| t.cat == c.id).count(),
-                ];
-                if links.iter().sum::<usize>() > 0 {
-                    tip(
-                        u,
-                        format!(
-                            "{} blocos  ·  {} cotas  ·  {} compromissos  ·  {} tarefas",
-                            links[0], links[1], links[2], links[3]
-                        ),
+                u.heading("Crie suas categorias");
+                tip(u,"Use Nova categoria para escolher um nome e uma cor. Você pode editar tudo depois.");
+            });
+        }
+        for c in data.cats.values().filter(|c| !c.archived) {
+            self.category_card(u, data, c);
+        }
+        let count = data.cats.values().filter(|c| c.archived).count();
+        if count > 0 {
+            u.collapsing(format!("Arquivadas ({count})"),|u|{
+                tip(u,"Os registros vinculados foram preservados. Você pode reativar a categoria ou transferir os vínculos.");
+                for c in data.cats.values().filter(|c|c.archived) {
+                    self.category_card(u,data,c);
+                }
+            });
+        }
+    }
+    fn category_card(&mut self, u: &mut Ui, data: &Data, c: &Cat) {
+        card(u, |u| {
+            u.horizontal_wrapped(|u| {
+                dot(u, c);
+                u.strong(&c.name);
+                if c.archived {
+                    tip(u, "Arquivada")
+                }
+                if u.button("Editar").clicked() {
+                    self.form = Some(Form::new(What::Cat(c.clone())))
+                }
+                if u.button(if c.archived { "Reativar" } else { "Arquivar" })
+                    .clicked()
+                {
+                    let mut x = c.clone();
+                    x.archived = !x.archived;
+                    self.send(Action::Category(x))
+                }
+                if data
+                    .cats
+                    .values()
+                    .any(|target| !target.archived && target.id != c.id)
+                    && u.button("Transferir vínculos").clicked()
+                {
+                    self.form = Some(Form::new(What::Transfer(c.id)))
+                }
+                if u.button("Excluir").clicked() {
+                    self.ask(
+                        Action::RemoveCat(c.id, None),
+                        "Excluir a categoria? Se houver vínculos, use Transferir ou Arquivar.",
                     )
                 }
-                let window = match (c.from, c.to) {
-                    (Some(a), Some(b)) => format!("{} – {}", clock(a), clock(b)),
-                    _ => "Sem preferência".into(),
-                };
+            });
+            let links = [
+                data.blocks.iter().filter(|b| b.cat == c.id).count(),
+                data.plans
+                    .values()
+                    .filter(|q| q.contains_key(&c.id))
+                    .count(),
+                data.series.iter().filter(|s| s.cat == c.id).count(),
+                data.tasks.iter().filter(|t| t.cat == c.id).count(),
+            ];
+            if links.iter().sum::<usize>() > 0 {
                 tip(
                     u,
                     format!(
-                        "{}   ·   {}   ·   mínimo {}   ·   máximo {}",
-                        c.color,
-                        window,
-                        c.min.map(hm).unwrap_or("livre".into()),
-                        c.max.map(hm).unwrap_or("livre".into())
+                        "{} blocos  ·  {} cotas  ·  {} compromissos  ·  {} tarefas",
+                        links[0], links[1], links[2], links[3]
                     ),
-                );
-            })
-        }
+                )
+            }
+            let window = match (c.from, c.to) {
+                (Some(a), Some(b)) => format!("{} – {}", clock(a), clock(b)),
+                _ => "Sem preferência".into(),
+            };
+            tip(
+                u,
+                format!(
+                    "{}   ·   {}   ·   mínimo {}   ·   máximo {}",
+                    c.color,
+                    window,
+                    c.min.map(hm).unwrap_or("livre".into()),
+                    c.max.map(hm).unwrap_or("livre".into())
+                ),
+            );
+        });
     }
     fn plan(&mut self, u: &mut Ui, data: &Data, p: Period, blocks: &[Block]) {
         let saved = data.plans.get(&p).cloned().unwrap_or_default();
+        if !data.has_categories() {
+            self.create_category_prompt(u);
+            if saved.is_empty() {
+                return;
+            }
+        }
         let sums = data.totals(p, blocks);
         let mut edits = self.pending.edits.remove(&p).unwrap_or_default();
         let mut values = Quotas::new();
@@ -1463,21 +1515,18 @@ impl App {
         }
     }
     fn checklist(&mut self, u: &mut Ui, data: &Data, p: Period) {
-        let tasks: Vec<_> = data.tasks.iter().filter(|t| t.p == p).collect();
+        let tasks = data.checklist(p);
         let plan = data.plans.get(&p);
-        let completed = tasks.iter().filter(|x| x.done).count();
+        let (completed, total) = task_totals(&tasks);
         u.horizontal_wrapped(|u| {
             u.label(
-                RichText::new(format!(
-                    "Tarefas concluídas   {completed} de {}",
-                    tasks.len()
-                ))
-                .color(IVORY)
-                .size(16.),
+                RichText::new(format!("Execuções concluídas   {completed} de {total}"))
+                    .color(IVORY)
+                    .size(16.),
             );
             if !tasks.is_empty() {
                 u.add(
-                    ProgressBar::new(completed as f32 / tasks.len() as f32)
+                    ProgressBar::new(completed as f32 / total as f32)
                         .fill(GOLD)
                         .desired_width(140.)
                         .desired_height(5.),
@@ -1494,11 +1543,15 @@ impl App {
         );
         for id in std::iter::once(0).chain(data.cats.keys().copied()) {
             let q = plan.and_then(|v| v.get(&id));
-            let group: Vec<_> = tasks.iter().copied().filter(|t| t.cat == id).collect();
+            let group: Vec<_> = tasks.iter().copied().filter(|e| e.task.cat == id).collect();
             if id > 0 && data.cats[&id].archived && group.is_empty() && q.is_none() {
                 continue;
             }
-            let assigned = group.iter().filter_map(|t| t.minutes).sum();
+            let assigned = group
+                .iter()
+                .map(Tick::minutes)
+                .sum::<i64>()
+                .min(i32::MAX as i64) as i32;
             card(u, |u| {
                 u.horizontal_wrapped(|u| {
                     if id > 0 {
@@ -1522,31 +1575,67 @@ impl App {
                         }
                     });
                 });
-                for t in group {
-                    u.push_id(t.id, |u| {
+                for e in group {
+                    let t = e.task;
+                    u.push_id((t.id, e.day), |u| {
                         u.separator();
                         u.horizontal_wrapped(|u| {
-                            let mut checked = t.done;
-                            if u.checkbox(&mut checked, format!("{} {}", ICONS[t.icon].1, t.title))
-                                .changed()
-                            {
-                                let mut x = t.clone();
-                                x.done = checked;
-                                self.send(Action::Task(x))
+                            if p.kind != 0 {
+                                tip(
+                                    u,
+                                    e.day
+                                        .map(|d| Period::daily(d).name())
+                                        .unwrap_or("Sem data".into()),
+                                )
+                            }
+                            let title = format!("{} {}", ICONS[t.icon].1, t.title);
+                            if let (Some(_), Some(d)) = (&t.rule, e.day) {
+                                u.strong(title);
+                                u.colored_label(GOLD, e.progress());
+                                if u.add_enabled(e.done > 0, Button::new("−1"))
+                                    .on_hover_text("Desfazer uma execução")
+                                    .clicked()
+                                {
+                                    self.send(Action::Progress(t.id, d, -1))
+                                }
+                                if u.add_enabled(e.done < e.goal, Button::new("+1"))
+                                    .on_hover_text("Registrar uma execução")
+                                    .clicked()
+                                {
+                                    self.send(Action::Progress(t.id, d, 1))
+                                }
+                            } else {
+                                let mut checked = t.done;
+                                if u.checkbox(&mut checked, title).changed() {
+                                    let mut x = t.clone();
+                                    x.done = checked;
+                                    self.send(Action::Task(x))
+                                }
                             }
                             if let Some(n) = t.minutes {
-                                u.label(hm(n));
-                            }
-                            if p.kind != 0 {
-                                tip(u, t.day.map(date).unwrap_or("Sem data".into()))
+                                u.label(if e.goal > 1 {
+                                    format!("{} por vez", hm(n))
+                                } else {
+                                    hm(n)
+                                });
                             }
                             if u.button("Editar").clicked() {
                                 self.form = Some(Form::new(What::Task(t.clone())))
                             }
                             if u.button("Excluir").clicked() {
-                                self.ask(Action::DeleteTask(t.id), "Excluir esta tarefa?")
+                                self.ask(
+                                    Action::DeleteTask(t.id),
+                                    if t.rule.is_some() {
+                                        "Excluir a série inteira e seu progresso em todas as datas?"
+                                    } else {
+                                        "Excluir esta tarefa?"
+                                    },
+                                )
                             }
                         });
+                        if let Some(r) = &t.rule {
+                            tip(u, r.calendar.description(r.goal));
+                        }
                         if !t.note.is_empty() {
                             tip(u, &t.note)
                         }
@@ -1555,15 +1644,20 @@ impl App {
             });
         }
         if p.kind == 0
-            && !tasks.is_empty()
+            && tasks.iter().any(|e| e.task.rule.is_some() || e.task.p == p)
             && u.button(RichText::new("Apagar checklist do dia").color(RED))
                 .clicked()
         {
-            self.ask(Action::Clear(p),"Excluir apenas a checklist diária? As cotas, os fixos, as outras listas e o histórico serão mantidos.")
+            self.ask(Action::Clear(p),"Excluir tarefas deste dia e omitir as repetições nesta data? As outras datas e as listas semanais e mensais serão mantidas.")
         }
     }
     fn fixed(&mut self, u: &mut Ui, data: &Data) {
-        if data.series.is_empty() {
+        if !data.has_categories() {
+            tip(
+                u,
+                "Crie uma categoria para organizar os compromissos fixos.",
+            );
+        } else if data.series.is_empty() {
             tip(
                 u,
                 "Crie um compromisso e escolha a frequência para reservar suas próximas datas.",
@@ -1575,7 +1669,7 @@ impl App {
                     dot(u, &data.cats[&s.cat]);
                     u.strong(&s.title);
                     u.label(data.cat(s.cat));
-                    u.label(range(s.t, s.n));
+                    u.label(s.hours_label());
                     if s.end.is_some_and(|e| e < today()) {
                         tip(u, "Encerrado")
                     } else {
@@ -1596,25 +1690,7 @@ impl App {
                         }
                     }
                 });
-                let freq = if s.every == 1 {
-                    ["Todo dia", "Toda semana", "Todo mês", "Todo ano"][s.unit].to_owned()
-                } else {
-                    format!(
-                        "A cada {} {}",
-                        s.every,
-                        ["dias", "semanas", "meses", "anos"][s.unit]
-                    )
-                };
-                let days = if s.unit == 1 {
-                    (0..7)
-                        .filter(|i| s.mask & (1 << i) != 0)
-                        .map(|i| DAYS[i])
-                        .collect::<Vec<_>>()
-                        .join(" · ")
-                } else {
-                    String::new()
-                };
-                u.label(format!("{freq}   {days}"));
+                u.label(s.summary());
                 tip(
                     u,
                     format!(
@@ -1635,7 +1711,23 @@ impl App {
             });
         }
     }
+    fn create_category_prompt(&mut self, u: &mut Ui) {
+        card(u, |u| {
+            u.heading("Comece pelas categorias");
+            tip(
+                u,
+                "Escolha suas categorias para distribuir as horas e gerar o cronograma.",
+            );
+            if accent(u, "+  Criar categoria") {
+                self.form = Some(Form::new_category())
+            }
+        });
+    }
     fn simulate(&mut self, u: &mut Ui, data: &Data, p: Period) {
+        if !data.has_categories() {
+            self.create_category_prompt(u);
+            return;
+        }
         card(u, |u| {
             u.horizontal_wrapped(|u| {
                 if u.radio_value(&mut self.zero, false, "Regenerar preservando edições")
@@ -2041,6 +2133,7 @@ impl eframe::App for App {
             for (k, n) in [(Key::N, 10), (Key::T, 0), (Key::G, 7), (Key::P, 8)] {
                 if ctx.input_mut(|i| i.consume_key(Modifiers::CTRL, k)) {
                     match n {
+                        10 if !data.has_categories() => self.form = Some(Form::new_category()),
                         10 => self.form = Some(Form::block(&data, self.date)),
                         0 => self.go(0, 0, today()),
                         _ => self.go(n, self.k, self.date),

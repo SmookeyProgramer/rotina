@@ -38,6 +38,16 @@ impl Ui {
     pub fn bar(&mut self, n: i32, max: i32, color: &str) {
         self.0.push(json!(["bar", n, max, color]))
     }
+    fn weekly(&mut self, f: &Form) {
+        self.0.push(json!(["weekly"]));
+        self.head("Dias da semana");
+        self.text("Escolha quantos dias por semana e ajuste a seleção abaixo.");
+        self.0.push(json!(["presets", crate::form::PRESETS]));
+        for (i, n) in DAYS.iter().enumerate() {
+            self.check(&format!("w{i}"), n, f.days[i]);
+        }
+        self.0.push(json!(["end_weekly"]));
+    }
     pub fn form(&mut self, f: &Form, data: &Data) {
         use What::*;
         if !f.err.is_empty() {
@@ -85,15 +95,33 @@ impl Ui {
             }
             Task(t) => {
                 self.text(t.p.name());
+                self.select(
+                    "frequency",
+                    "Repetição",
+                    &crate::form::FREQUENCIES,
+                    f.frequency,
+                );
+                self.0.push(json!(["when", "multiple"]));
+                self.input("times", "Vezes por dia", &f.times, "number");
+                self.input("since", "Data inicial", &f.since, "date");
+                self.text("A duração vale para cada execução. Marque o progresso na lista.");
+                self.0.push(json!(["when", "cycle"]));
+                self.input("interval", "Repetir a cada", &f.interval, "number");
+                self.input("until", "Vigente até (opcional)", &f.until, "date");
+                self.0.push(json!(["when", ""]));
+                self.weekly(f);
                 self.input(
                     "duration",
                     "Duração opcional em min ou h:mm",
                     &f.duration,
                     "duration",
                 );
+                self.0.push(json!(["when", "once"]));
                 if t.p.kind != 0 {
                     self.input("date", "Dia dentro do período (opcional)", &f.date, "date");
                 }
+                self.check("flag", "Concluída", f.flag);
+                self.0.push(json!(["when", ""]));
                 self.select(
                     "icon",
                     "Ícone",
@@ -107,9 +135,15 @@ impl Ui {
                     ],
                     f.icon,
                 );
-                self.check("flag", "Concluída", f.flag);
             }
             Series(s) => {
+                self.input("times", "Vezes por dia", &f.times, "number");
+                self.0.push(json!(["when", "slots"]));
+                self.input("extra", "Outros inícios · hh:mm, hh:mm", &f.extra, "text");
+                self.text(
+                    "Deixe vazio para distribuir os horários após o primeiro. A duração é a mesma.",
+                );
+                self.0.push(json!(["when", ""]));
                 self.input("until", "Vigente até (opcional)", &f.until, "date");
                 self.input("duration", "Repetir a cada", &f.duration, "number");
                 self.select(
@@ -121,14 +155,10 @@ impl Ui {
                 if s.id > 0 && s.start < today() {
                     self.check("flag", "Manter o ciclo ao editar a série", f.flag)
                 }
-                self.0.push(json!(["weekly"]));
-                self.head("Dias da semana");
-                for (i, n) in DAYS.iter().enumerate() {
-                    self.check(&format!("w{i}"), n, f.days[i]);
-                }
-                self.0.push(json!(["end_weekly"]));
+                self.weekly(f);
                 self.text("Nos ciclos mensais e anuais vale o dia inicial, limitado ao último dia do mês.");
                 self.head("Exceções");
+                self.text("Uma exceção substitui ou cancela todos os horários da data.");
                 for (d, v) in &s.exceptions {
                     self.text(format!(
                         "{} · {}",

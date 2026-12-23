@@ -24,12 +24,14 @@ public class RotinaActivity {
             System.out.println("JNI · dados reabertos em outro processo.");
             return;
         }
+        event("newcat","{}","Categoria");
+        event("save","{\"name\":\"Livros\",\"color\":\"#123456\"}","Agenda");
         event("notes","{\"notes\":\"Revisão do dia ☀\"}","Revisão do dia ☀");
         event("tab:1","{}","Organogramas");
-        event("plan","{\"q2\":\"1:30\"}","salvas");
+        event("plan","{\"q1\":\"1:30\"}","salvas");
         event("tab:2","{}","Checklist");
-        event("newtask:2","{}","Tarefa");
-        event("save","{\"name\":\"Leitura às 14h\",\"duration\":\"90\",\"cat\":2,\"icon\":1}","Leitura às 14h");
+        event("newtask:1","{}","Tarefa");
+        event("save","{\"name\":\"Leitura às 14h\",\"duration\":\"90\",\"cat\":1,\"icon\":1}","Leitura às 14h");
         event("tab:7","{}","Leitura às 14h");
         event("pdf","{}","\"draw\"");
         event("tab:0","{}","Revisão do dia ☀");

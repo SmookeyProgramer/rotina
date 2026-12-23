@@ -102,11 +102,11 @@ try {
             Assert-RotinaBuild 'verificação do APK'
             $info=& aapt2.exe dump badging "$work\Rotina.apk"
             Assert-RotinaBuild 'metadados do APK'
-            if (!($info -match "package: name='br.com.rotina.android' versionCode='4'") -or
+            if (!($info -match "package: name='br.com.rotina.android' versionCode='6'") -or
                 !($info -match 'launchable-activity:.*RotinaActivity') -or ($info -match 'uses-permission:')) {throw 'Manifesto inesperado.'}
             $output=Join-Path $PSScriptRoot 'dist'
             [void](New-Item -ItemType Directory -Path $output -Force)
-            $final=Join-Path $output 'Rotina-Android-Rust-0.4.0.apk'
+            $final=Join-Path $output 'Rotina-Android-Rust-0.5.1.apk'
             Copy-Item -LiteralPath "$work\Rotina.apk" -Destination $final -Force
             (Get-FileHash -LiteralPath $final).Hash | Set-Content "$final.sha256" -Encoding ascii
             Write-Output "APK de ensaio em $final"

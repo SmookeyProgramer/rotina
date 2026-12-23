@@ -64,25 +64,15 @@ impl Session {
                 1 => self.plan(&mut u),
                 2 => self.tasks(&mut u),
                 3 => {
-                    u.primary("Novo compromisso", "newseries");
+                    if d.has_categories() {
+                        u.primary("Novo compromisso", "newseries");
+                    } else {
+                        u.text("Crie uma categoria para organizar os compromissos fixos.");
+                        u.primary("Criar categoria", "newcat");
+                    }
                     for s in &d.series {
                         let id = s.id;
-                        let mut repeat = format!(
-                            "A cada {} {}",
-                            s.every,
-                            ["dia(s)", "semana(s)", "mês(es)", "ano(s)"][s.unit]
-                        );
-                        if s.unit == 1 {
-                            repeat.push_str(" · ");
-                            repeat.push_str(
-                                &DAYS
-                                    .iter()
-                                    .enumerate()
-                                    .filter_map(|(i, v)| (s.mask & (1 << i) != 0).then_some(*v))
-                                    .collect::<Vec<_>>()
-                                    .join(", "),
-                            );
-                        }
+                        let repeat = s.summary();
                         let next = s
                             .upcoming(today())
                             .into_iter()
@@ -93,7 +83,7 @@ impl Session {
                             format!(
                                 "{} · {}\n{}\n{} – {}\n{}",
                                 d.cat(s.cat),
-                                range(s.t, s.n),
+                                s.hours_label(),
                                 repeat,
                                 date(s.start),
                                 s.end.map_or("sem fim".into(), date),
@@ -112,7 +102,7 @@ impl Session {
                             ]);
                         }
                     }
-                    if d.series.is_empty() {
+                    if d.series.is_empty() && d.has_categories() {
                         u.text("Cadastre uma atividade com data inicial, intervalo e fim opcional. Você pode criar exceções para uma única data.")
                     }
                 }
@@ -130,22 +120,53 @@ impl Session {
                         u.button("Desfazer última alteração", "undo")
                     }
                     u.0.push(json!(["motto", "MEMENTO MORI   ·   ESTO VIR"]));
-                    u.text("Rotina 0.4.0  ·  Agenda salva neste dispositivo");
+                    u.text("Rotina 0.5.1  ·  Agenda salva neste dispositivo");
                 }
                 5 => {
+                    if !d.has_categories() {
+                        u.text("Escolha o nome e a cor da sua primeira categoria. Você pode editar tudo depois.");
+                    }
                     u.primary("Nova categoria", "newcat");
-                    for (&id, c) in &d.cats {
+                    let archived = d.cats.values().filter(|c| c.archived).count();
+                    if archived > 0 {
+                        u.button(
+                            &format!(
+                                "{} arquivadas ({archived})",
+                                if self.show_archived { "Ocultar" } else { "Ver" }
+                            ),
+                            "archived",
+                        );
+                        if self.show_archived {
+                            u.text("Os vínculos foram preservados. Para reativar uma categoria, toque em Editar e desmarque Arquivada.");
+                        }
+                    }
+                    for (&id, c) in d
+                        .cats
+                        .iter()
+                        .filter(|(_, c)| !c.archived || self.show_archived)
+                    {
                         u.card(
                             &c.name,
                             if c.archived { "Arquivada" } else { "Ativa" },
                             &c.color,
                         );
-                        u.row(&[
-                            ("Editar", &format!("cat:{id}")),
-                            ("Transferir", &format!("transfer:{id}")),
-                            ("Excluir", &format!("del_cat:{id}")),
-                        ]);
+                        let edit = format!("cat:{id}");
+                        let transfer = format!("transfer:{id}");
+                        let delete = format!("del_cat:{id}");
+                        let mut actions = vec![("Editar", edit.as_str())];
+                        if d.cats
+                            .values()
+                            .any(|target| !target.archived && target.id != id)
+                        {
+                            actions.push(("Transferir", transfer.as_str()))
+                        }
+                        actions.push(("Excluir", delete.as_str()));
+                        u.row(&actions);
                     }
+                }
+                6 if !d.has_categories() => {
+                    u.text("Crie uma categoria e distribua as horas antes de gerar o cronograma.");
+                    u.primary("Criar categoria", "newcat");
                 }
                 6 => {
                     if let Some(g) = &self.proposal {
@@ -222,11 +243,16 @@ impl Session {
             total,
             p.cap()
         ]));
-        u.row(&[("Novo bloco", "new"), ("Gerar", "tab:6")]);
+        if d.has_categories() {
+            u.row(&[("Novo bloco", "new"), ("Gerar", "tab:6")]);
+        } else {
+            u.primary("Criar categoria", "newcat");
+            u.text("Crie uma categoria para agendar horários. A lista já aceita tarefas avulsas.");
+        }
         if self.undo {
             u.button("Desfazer última alteração", "undo")
         }
-        if blocks.is_empty() {
+        if blocks.is_empty() && d.has_categories() {
             u.text("Nenhum horário neste período. Crie um bloco ou gere o cronograma a partir das cotas.")
         }
         if !blocks.is_empty() {
@@ -246,7 +272,7 @@ impl Session {
                 detail.push_str(" · Agora");
             }
             if b.fixed.is_some() {
-                detail.push_str(" · Fixo")
+                detail.push_str(&format!(" · {}", d.fixed_label(b)))
             }
             if b.locked {
                 detail.push_str(" · Travado")
@@ -295,6 +321,15 @@ impl Session {
             u.button("Próximos blocos", &format!("page:{}", self.page + 1))
         }
         if p.kind == 0 {
+            let entries = d.checklist(p);
+            if !entries.is_empty() {
+                let (done, total) = task_totals(&entries);
+                u.head(format!("Tarefas do dia · {done} de {total}"));
+                for e in entries.iter().filter(|e| e.done < e.goal) {
+                    u.text(format!("{} · {} de {}", e.task.title, e.done, e.goal));
+                }
+                u.button("Abrir lista do dia", "tab:2");
+            }
             for &(day, t, end) in &d.gaps {
                 if day == self.date {
                     u.button(
@@ -337,6 +372,13 @@ impl Session {
             .cloned()
             .unwrap_or_default();
         let real = d.totals(p, &d.projected(p));
+        if !d.has_categories() {
+            u.text("Escolha suas categorias para distribuir as horas.");
+            u.primary("Criar categoria", "newcat");
+            if q.is_empty() {
+                return;
+            }
+        }
         u.0.push(json!(["capacity", p.cap()]));
         for (&id, c) in &d.cats {
             if c.archived && !q.contains_key(&id) {
@@ -371,16 +413,24 @@ impl Session {
         } else {
             u.text("Para incluir uma tarefa na impressão de um dia, indique a data. A duração é opcional.");
         }
-        for id in d.cats.keys().copied().chain([0]) {
-            let tasks: Vec<_> = d.tasks.iter().filter(|t| t.p == p && t.cat == id).collect();
+        let entries = d.checklist(p);
+        if !entries.is_empty() {
+            let (done, total) = task_totals(&entries);
+            u.head(format!("Execuções · {done} de {total}"));
+        }
+        for id in std::iter::once(0).chain(d.cats.keys().copied()) {
+            let tasks: Vec<_> = entries
+                .iter()
+                .copied()
+                .filter(|e| e.task.cat == id)
+                .collect();
             let quota = q.and_then(|v| v.get(&id)).copied();
             if id != 0 && d.cats[&id].archived && tasks.is_empty() && quota.is_none() {
                 continue;
             }
             let n = tasks
                 .iter()
-                .filter_map(|t| t.minutes)
-                .map(i64::from)
+                .map(Tick::minutes)
                 .sum::<i64>()
                 .min(i32::MAX as i64) as i32;
             u.head(d.cat(id));
@@ -389,8 +439,8 @@ impl Session {
                     u.text(format!("Cota disponível · {}", hm(m)));
                 }
             } else {
-                let done = tasks.iter().filter(|t| t.done).count();
-                let mut info = format!("Progresso · {done} de {}", tasks.len());
+                let (done, total) = task_totals(&tasks);
+                let mut info = format!("Progresso · {done} de {total}");
                 if n > 0 {
                     info.push_str(&format!("  ·  {}", hm(n)));
                 }
@@ -402,14 +452,23 @@ impl Session {
             if let Some(m) = quota {
                 u.bar(n, m, color(d, id))
             }
-            for t in tasks {
+            for e in tasks {
+                let t = e.task;
                 let id = t.id;
                 let mut parts = vec![];
-                if let Some(day) = t.day {
-                    parts.push(date(day))
+                if let Some(day) = e.day {
+                    parts.push(Period::daily(day).name())
                 }
                 if let Some(m) = t.minutes {
-                    parts.push(hm(m))
+                    parts.push(if e.goal > 1 {
+                        format!("{} por vez", hm(m))
+                    } else {
+                        hm(m)
+                    })
+                }
+                if let Some(r) = &t.rule {
+                    parts.push(r.calendar.description(r.goal));
+                    parts.push(e.progress());
                 }
                 if !t.note.is_empty() {
                     parts.push(t.note.clone())
@@ -417,21 +476,38 @@ impl Session {
                 u.card(
                     format!(
                         "{} {} {}",
-                        if t.done { "✓" } else { "□" },
+                        if e.done == e.goal { "✓" } else { "□" },
                         ICONS[t.icon].1,
                         t.title
                     ),
                     parts.join(" · "),
                     color(d, t.cat),
                 );
-                u.row(&[
-                    (
-                        if t.done { "Reabrir" } else { "Concluir" },
-                        &format!("tick:{id}"),
-                    ),
-                    ("Editar", &format!("task:{id}")),
-                    ("Excluir", &format!("del_task:{id}")),
-                ])
+                if let (Some(_), Some(day)) = (&t.rule, e.day) {
+                    let minus = format!("minus:{id}:{}", date(day));
+                    let plus = format!("plus:{id}:{}", date(day));
+                    let mut steps = vec![];
+                    if e.done > 0 {
+                        steps.push(("Desfazer 1", minus.as_str()))
+                    }
+                    if e.done < e.goal {
+                        steps.push(("+1 execução", plus.as_str()))
+                    }
+                    u.row(&steps);
+                    u.row(&[
+                        ("Editar série", &format!("task:{id}")),
+                        ("Excluir série", &format!("del_task:{id}")),
+                    ]);
+                } else {
+                    u.row(&[
+                        (
+                            if t.done { "Reabrir" } else { "Concluir" },
+                            &format!("tick:{id}"),
+                        ),
+                        ("Editar", &format!("task:{id}")),
+                        ("Excluir", &format!("del_task:{id}")),
+                    ]);
+                }
             }
             u.button(
                 &format!(
@@ -445,7 +521,11 @@ impl Session {
                 &format!("newtask:{id}"),
             );
         }
-        if p.kind == 0 && d.tasks.iter().any(|t| t.p == p) {
+        if p.kind == 0
+            && entries
+                .iter()
+                .any(|e| e.task.rule.is_some() || e.task.p == p)
+        {
             u.button("Apagar checklist do dia", "clear")
         }
     }

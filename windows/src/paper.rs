@@ -140,10 +140,17 @@ impl Layout {
         self.y += 6.;
         self.row(&s.to_uppercase(), None, 11.5);
     }
-    fn task(&mut self, data: &Data, t: &Task) {
+    fn task(&mut self, data: &Data, entry: &Tick<'_>) {
+        let t = entry.task;
         let time = t
             .minutes
-            .map(|m| format!("  ({})", hm(m)))
+            .map(|m| {
+                if entry.goal > 1 {
+                    format!("  ({} por vez)", hm(m))
+                } else {
+                    format!("  ({})", hm(m))
+                }
+            })
             .unwrap_or_default();
         self.row(
             &format!(
@@ -153,9 +160,17 @@ impl Layout {
                 t.title,
                 time
             ),
-            Some(t.done),
+            Some(entry.done == entry.goal),
             10.5,
         );
+        if entry.goal > 1 {
+            self.row(&format!("Progresso · {}", entry.progress()), None, 10.);
+            // Uma caixa para cada execução pendente na folha de papel.
+            let left = entry.goal - entry.done;
+            for start in (0..left).step_by(15) {
+                self.row(&"[ ] ".repeat((left - start).min(15) as usize), None, 10.);
+            }
+        }
         if !t.note.is_empty() {
             self.row(&format!("Nota · {}", t.note), None, 10.5)
         }
@@ -189,6 +204,7 @@ pub fn layout(data: &Data, p: Period, blocks: &[Block], lines: &[Line]) -> Resul
                 .collect(),
         )
     }
+    let tasks = data.checklist(p);
     let mut sums = Map::<String, i32>::new();
     if p.kind == 0 {
         if !lines.is_empty() {
@@ -202,7 +218,11 @@ pub fn layout(data: &Data, p: Period, blocks: &[Block], lines: &[Line]) -> Resul
                     "{}–{}   {}{} · {}",
                     clock(a),
                     clock(z),
-                    if l.b.fixed.is_some() { "[Fixo] " } else { "" },
+                    if l.b.fixed.is_some() {
+                        format!("[{}] ", data.fixed_label(&l.b))
+                    } else {
+                        String::new()
+                    },
                     l.cat,
                     l.title
                 ),
@@ -212,7 +232,7 @@ pub fn layout(data: &Data, p: Period, blocks: &[Block], lines: &[Line]) -> Resul
         }
     } else {
         let mut first = true;
-        for t in data.tasks.iter().filter(|t| t.p == p && t.day.is_none()) {
+        for t in tasks.iter().filter(|t| t.day.is_none()) {
             if first {
                 out.section("Semana · sem dia definido");
                 first = false
@@ -238,7 +258,11 @@ pub fn layout(data: &Data, p: Period, blocks: &[Block], lines: &[Line]) -> Resul
                     &format!(
                         "{}   {}{} · {}",
                         when,
-                        if b.fixed.is_some() { "[Fixo] " } else { "" },
+                        if b.fixed.is_some() {
+                            format!("[{}] ", data.fixed_label(b))
+                        } else {
+                            String::new()
+                        },
                         data.cat(b.cat),
                         b.name
                     ),
@@ -247,7 +271,7 @@ pub fn layout(data: &Data, p: Period, blocks: &[Block], lines: &[Line]) -> Resul
                 )
             }
         }
-        for t in data.tasks.iter().filter(|t| t.day == Some(d)) {
+        for t in tasks.iter().filter(|t| t.day == Some(d)) {
             if !section {
                 out.section(&if p.kind == 0 {
                     "Tarefas".to_string()

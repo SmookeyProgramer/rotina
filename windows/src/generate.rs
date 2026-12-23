@@ -121,7 +121,7 @@ pub fn generate(data: &Data, p: Period, reset: bool) -> Result<Proposal> {
             ensure!(
                 data.series
                     .iter()
-                    .any(|s| s.id == id && s.on(b.d) == Some((b.t, b.n)) && s.cat == b.cat),
+                    .any(|s| s.id == id && s.times(b.d).any(|h| h == (b.t, b.n)) && s.cat == b.cat),
                 "Ocorrência divergente em {}.",
                 date(b.d)
             );

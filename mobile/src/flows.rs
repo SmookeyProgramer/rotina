@@ -12,6 +12,8 @@ fn exercise(run: impl FnOnce(&mut Session, &std::path::Path) -> Result<()>) -> R
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
     let cache = root.join("cache");
+    std::fs::create_dir_all(root.join("data"))?;
+    crate::trial::categories(&crate::db::open(&root.join("data/rotina.db"))?)?;
     let mut app = Session::open(&root.join("data/rotina.db"), &cache)?;
     let result = run(&mut app, &cache);
     drop(app);
@@ -61,6 +63,38 @@ fn quotas_generation_and_checklist_are_independent() -> Result<()> {
         assert_eq!(s.data.tasks.len(), 1);
         assert!(!s.data.blocks.is_empty());
         assert_eq!(s.data.plans[&s.period()][&1], 480);
+        Ok(())
+    })
+}
+#[test]
+fn recurring_tasks_and_multiple_fixed_times() -> Result<()> {
+    exercise(|s, _| {
+        let start = chrono::NaiveDate::from_ymd_opt(2030, 1, 7).unwrap();
+        s.event(&format!("date:{}", date(start)), &json!({}))?;
+        s.event("tab:2", &json!({}))?;
+        s.event("newtask:0", &json!({}))?;
+        let page=s.event("save",&json!({"name":"Leitura","frequency":3,"since":date(start),"interval":"1","times":"2","w0":true,"w2":true,"w4":true}))?.to_string();
+        assert!(page.contains("6x por semana"));
+        let id = s.data.tasks[0].id;
+        let page = s
+            .event(&format!("plus:{id}:{}", date(start)), &json!({}))?
+            .to_string();
+        assert!(page.contains("1 de 2"));
+        let page = s.event("period:1", &json!({}))?.to_string();
+        assert!(page.contains("1 de 6"));
+        s.event(&format!("minus:{id}:{}", date(start)), &json!({}))?;
+        s.event("tab:3", &json!({}))?;
+        s.event("newseries", &json!({}))?;
+        let fields = json!({"name":"Ensaio","date":date(start),"times":"2","extra":"16:00","start":"08:00","end":"08:30","duration":"1","unit":1,"w0":true,"w1":true,"w2":true,"w3":true});
+        assert!(s.event("save", &fields)?["confirm"]
+            .as_str()
+            .unwrap()
+            .contains("8x por semana"));
+        s.event("confirm", &json!({}))?;
+        assert_eq!(s.data.projected(s.period()).len(), 8);
+        let sheet = s.event("tab:7", &json!({}))?.to_string();
+        assert_eq!(sheet.matches("Ensaio").count(), 8);
+        assert_eq!(sheet.matches("Leitura").count(), 3);
         Ok(())
     })
 }
@@ -153,6 +187,7 @@ fn android_legacy_schema_with_locale_metadata() -> Result<()> {
     {
         let mut db = rusqlite::Connection::open(&file)?;
         crate::db::migrate(&mut db, 2)?;
+        crate::trial::categories(&db)?;
         db.execute_batch("CREATE TABLE android_metadata (locale TEXT);INSERT INTO android_metadata VALUES ('pt_BR');")?;
         db.execute(
             "INSERT INTO anotacoes VALUES(?,?)",
@@ -165,6 +200,9 @@ fn android_legacy_schema_with_locale_metadata() -> Result<()> {
         .file_name()
         .to_string_lossy()
         .starts_with("antes-do-Rust-v2-")));
+    assert!(app.data.cats.is_empty());
+    app.event("newcat", &json!({}))?;
+    app.event("save", &json!({"name":"Pessoal","color":"#147466"}))?;
     app.event("new", &json!({}))?;
     app.event(
         "save",
@@ -182,10 +220,20 @@ fn home() -> Result<()> {
         chrono::Local::now().timestamp_micros()
     ));
     let mut app = Session::open(&root.join("data/rotina.db"), &root.join("cache"))?;
+    assert!(app.data.cats.is_empty());
     for t in 0..=8 {
         let view = app.event(&format!("tab:{t}"), &json!({}))?;
         assert!(!view["items"].as_array().unwrap().is_empty());
     }
+    app.event("tab:2", &json!({}))?;
+    app.event("newtask:0", &json!({}))?;
+    app.event("save", &json!({"name":"Tarefa sem categoria","cat":0}))?;
+    assert_eq!(app.data.tasks[0].cat, 0);
+    app.event("tab:5", &json!({}))?;
+    app.event("newcat", &json!({}))?;
+    app.event("save", &json!({"name":"Minha categoria","color":"#123456"}))?;
+    assert_eq!(app.data.cats.len(), 1);
+    assert_eq!(app.data.cats[&1].name, "Minha categoria");
     drop(app);
     std::fs::remove_dir_all(root)?;
     Ok(())

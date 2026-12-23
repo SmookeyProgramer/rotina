@@ -1,8 +1,8 @@
 # Confere o pacote final sem instalar nem conectar dispositivos.
 [CmdletBinding()]
 param(
-    [string]$Apk = "$PSScriptRoot\dist\Rotina-Android-Rust-0.4.0.apk",
-    [string]$Anterior = "$PSScriptRoot\..\android\build\outputs\apk\ensaio\android-ensaio.apk",
+    [string]$Apk = "$PSScriptRoot\dist\Rotina-Android-Rust-0.5.1.apk",
+    [string]$Anterior = "",
     [string]$Ndk = $env:ANDROID_NDK_HOME
 )
 $ErrorActionPreference='Stop'
@@ -28,18 +28,19 @@ function Get-RotinaCertificate([string]$Path) {
 }
 $hash=(Get-FileHash -LiteralPath $Apk).Hash
 if ($hash -ne (Get-Content -LiteralPath "$Apk.sha256" -Raw).Trim()) { throw 'Hash diferente do registrado no empacotamento.' }
-$report=@("Rotina Android 0.4.0 · APK local de ensaio","SHA-256 $hash")
+$report=@("Rotina Android 0.5.1 · APK local de ensaio","SHA-256 $hash")
 $certificate=Get-RotinaCertificate $Apk
 $report+='Assinatura verificada.'
 if ($Anterior -and (Test-Path -LiteralPath $Anterior)) {
     $old=(Resolve-Path -LiteralPath $Anterior).Path
     if ((Get-RotinaCertificate $old) -ne $certificate) { throw 'O certificado é diferente do APK anterior. Preserve o aplicativo instalado.' }
     $legacy=& aapt2.exe dump badging $old
-    if ($LASTEXITCODE -or !($legacy -match "package: name='br.com.rotina.android' versionCode='3'")) { throw 'O pacote antigo não é o Rotina 0.3.0 esperado.' }
-    $report+='Identificador e certificado conferem com o APK 0.3.0 de ensaio. Código de versão alterado de 3 para 4.'
+    $packageLine=$legacy | Select-String "^package: name='br.com.rotina.android' versionCode='(\d+)'"
+    if ($LASTEXITCODE -or !$packageLine -or [int]$packageLine.Matches[0].Groups[1].Value -ge 6) { throw 'O APK de referência deve ser uma versão anterior do Rotina.' }
+    $report+='Identificador e certificado conferem com o APK de referência.'
 }
 $info=& aapt2.exe dump badging $Apk
-if ($LASTEXITCODE -or !($info -match "package: name='br.com.rotina.android' versionCode='4'") -or
+if ($LASTEXITCODE -or !($info -match "package: name='br.com.rotina.android' versionCode='6'") -or
     !($info -match 'launchable-activity:.*RotinaActivity') -or ($info -match '^uses-permission')) { throw 'Revise o manifesto do APK.' }
 $report+=$info | Where-Object {$_ -match '^(package:|sdkVersion:|targetSdkVersion:|native-code:|launchable-activity:|minSdkVersion:)'}
 & zipalign.exe -c -P 16 4 $Apk

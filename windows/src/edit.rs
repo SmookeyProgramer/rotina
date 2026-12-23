@@ -63,6 +63,33 @@ pub fn dot(ui: &mut Ui, c: &Cat) {
         Stroke::new(0.8_f32, Color32::from_white_alpha(110)),
     );
 }
+fn weekly(ui: &mut Ui, days: &mut [bool; 7], times: &str) {
+    ui.label("Dias por semana · escolha a quantidade e ajuste os dias");
+    ui.horizontal_wrapped(|u| {
+        for (i, &mask) in PRESETS.iter().enumerate() {
+            if u.selectable_label(
+                day_mask(days).count_ones() == (i + 1) as u32,
+                format!("{}", i + 1),
+            )
+            .clicked()
+            {
+                *days = std::array::from_fn(|j| mask & (1 << j) != 0);
+            }
+        }
+    });
+    ui.horizontal_wrapped(|u| {
+        for (i, d) in days.iter_mut().enumerate() {
+            u.checkbox(d, DAYS[i]);
+        }
+    });
+    if let Ok(n) = quantity(times) {
+        let total = n * day_mask(days).count_ones() as i32;
+        ui.colored_label(
+            GOLD,
+            format!("{total}x na semana ativa · {n}x em cada dia marcado"),
+        );
+    }
+}
 impl Form {
     pub fn display(&mut self, ui: &mut Ui, data: &Data) {
         let simple = matches!(
@@ -104,8 +131,33 @@ impl Form {
             }
             What::Task(t) => {
                 ui.horizontal(|u| {
+                    u.label("Repetição");
+                    select(u, "frequencia", &mut self.frequency, &FREQUENCIES);
+                });
+                if self.frequency > 0 {
+                    ui.horizontal_wrapped(|u| {
+                        field(u, "Vezes por dia", &mut self.times, 104.);
+                        if self.frequency >= 2 {
+                            field(u, "Repetir a cada", &mut self.interval, 110.);
+                            u.label(FREQUENCIES[self.frequency]);
+                        }
+                    });
+                    ui.horizontal_wrapped(|u| {
+                        field(u, "Data inicial", &mut self.since, 140.);
+                        if self.frequency >= 2 {
+                            field(u, "Até (opcional)", &mut self.until, 140.);
+                        }
+                    });
+                    if self.frequency == 3 {
+                        weekly(ui, &mut self.days, &self.times);
+                    }
+                    ui.weak(
+                        "A duração vale para cada execução. Registre o progresso na checklist.",
+                    );
+                }
+                ui.horizontal(|u| {
                     field(u, "Duração · min ou h:mm", &mut self.duration, 160.);
-                    if t.p.kind != 0 {
+                    if t.p.kind != 0 && self.frequency == 0 {
                         field(u, "Data opcional", &mut self.date, 128.);
                     }
                 });
@@ -124,7 +176,9 @@ impl Form {
                             "[+] Extra",
                         ],
                     );
-                    u.checkbox(&mut self.flag, "Concluída");
+                    if self.frequency == 0 {
+                        u.checkbox(&mut self.flag, "Concluída");
+                    }
                 });
             }
             What::Block(_) => {
@@ -172,6 +226,7 @@ impl Form {
             }
             What::Series(s) => {
                 ui.horizontal(|u| {
+                    field(u, "Vezes por dia", &mut self.times, 105.);
                     field(u, "Repetir a cada", &mut self.duration, 110.);
                     u.vertical(|u| {
                         u.label("Unidade");
@@ -184,11 +239,7 @@ impl Form {
                     });
                 });
                 if self.unit == 1 {
-                    ui.horizontal_wrapped(|ui| {
-                        for (i, v) in self.days.iter_mut().enumerate() {
-                            ui.checkbox(v, DAYS[i]);
-                        }
-                    });
+                    weekly(ui, &mut self.days, &self.times);
                 } else {
                     ui.label("A data inicial define o ciclo. Em meses mais curtos, vale o último dia disponível.");
                 }
@@ -212,6 +263,7 @@ impl Form {
                 ui.collapsing(
                     format!("Exceções por data ({})", s.exceptions.len()),
                     |ui| {
+                        ui.weak("Uma exceção substitui ou cancela todos os horários da data.");
                         let mut remove = None;
                         for (d, h) in &s.exceptions {
                             ui.push_id(d, |ui| {
@@ -268,6 +320,24 @@ impl Form {
                 u.checkbox(&mut self.full, "Dia completo");
             });
             ui.weak("Um fim anterior ao início indica o dia seguinte.");
+            if matches!(self.what, What::Series(_)) && quantity(&self.times).is_ok_and(|n| n > 1) {
+                field(ui, "Outros inícios · hh:mm, hh:mm", &mut self.extra, 360.);
+                ui.weak(
+                    "Deixe vazio para distribuir após o primeiro horário. A duração é a mesma.",
+                );
+                if let Ok((t, n)) = hours(&self.start, &self.end, self.full) {
+                    if let Ok(extra) = self.fixed_times(data, t, n) {
+                        ui.colored_label(
+                            GOLD,
+                            std::iter::once(t)
+                                .chain(extra)
+                                .map(|m| range(m, n))
+                                .collect::<Vec<_>>()
+                                .join("   ·   "),
+                        );
+                    }
+                }
+            }
         }
         if matches!(self.what, What::Block(_) | What::Task(_)) {
             ui.label("Anotação");

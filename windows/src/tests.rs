@@ -16,7 +16,7 @@ fn d() -> Day {
     Day::from_ymd_opt(2028, 2, 29).unwrap()
 }
 #[test]
-fn generated_blocks_match_java() -> Result<()> {
+fn generated_blocks_match_reference() -> Result<()> {
     let mut count = 0;
     let mut data = load(&empty()?)?;
     let night = data.cats.get_mut(&1).unwrap();
@@ -132,7 +132,8 @@ fn fixture() -> PathBuf {
 pub(crate) fn empty() -> Result<Connection> {
     let mut db = Connection::open_in_memory()?;
     db.execute_batch("PRAGMA foreign_keys=ON;")?;
-    super::db::migrate(&mut db, 3)?;
+    super::db::migrate(&mut db, 5)?;
+    super::trial::categories(&db)?;
     Ok(db)
 }
 fn run(db: &mut Connection, a: Action) -> Result<Data> {
@@ -141,6 +142,7 @@ fn run(db: &mut Connection, a: Action) -> Result<Data> {
 }
 fn task() -> super::model::Task {
     super::model::Task {
+        rule: None,
         id: 0,
         p: p(),
         day: Some(d()),
@@ -155,6 +157,7 @@ fn task() -> super::model::Task {
 fn series() -> Series {
     let start = Day::from_ymd_opt(2027, 12, 31).unwrap();
     Series {
+        extra: vec![],
         id: 0,
         cat: 3,
         title: "Encontro".into(),
@@ -274,12 +277,75 @@ fn weekly_and_conflicts() {
     assert_eq!(a.conflict(&b, false), Some(b.start));
 }
 #[test]
+fn no_defaults_on_first_or_later_open() -> Result<()> {
+    let root = fixture();
+    let path = root.join("nova.db");
+    {
+        let mut db = open(&path)?;
+        assert!(load(&db)?.cats.is_empty());
+        let mut task = task();
+        task.cat = 0;
+        run(&mut db, Action::Task(task))?;
+        let data = run(
+            &mut db,
+            Category(Cat {
+                name: "Sono".into(),
+                color: "#45558C".into(),
+                ..Default::default()
+            }),
+        )?;
+        assert_eq!(data.cats.len(), 1);
+        export(&db, &root.join("manual.db"))?;
+    }
+    let mut db = open(&path)?;
+    assert_eq!(load(&db)?.cats[&1].name, "Sono");
+    assert_eq!(load(&read_copy(&root.join("manual.db"))?)?.cats.len(), 1);
+    run(&mut db, RemoveCat(1, None))?;
+    drop(db);
+    let data = load(&open(&path)?)?;
+    assert!(data.cats.is_empty());
+    assert_eq!(data.tasks.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn cleanup_preserves_customizations_and_links() -> Result<()> {
+    let path = fixture().join("anterior.db");
+    let mut db = Connection::open(&path)?;
+    super::db::migrate(&mut db, 4)?;
+    super::trial::categories(&db)?;
+    db.execute_batch(
+        "UPDATE categorias SET nome='estudo' WHERE id=2;
+        UPDATE categorias SET cor='#212121' WHERE id=3;
+        UPDATE categorias SET bloco_minimo_min=20 WHERE id=4;
+        INSERT INTO categorias(id,nome,cor) VALUES(6,'Minha rotina','#123456');
+        INSERT INTO organogramas(id,tipo,inicio) VALUES(1,'DIA','2028-02-29');
+        INSERT INTO itens_organograma VALUES(1,5,30);",
+    )?;
+    drop(db);
+    let db = open(&path)?;
+    let data = load(&db)?;
+    assert!(!data.cats.contains_key(&1));
+    for id in [2, 3, 4, 6] {
+        assert!(!data.cats[&id].archived);
+    }
+    assert_eq!(data.cats[&2].name, "estudo");
+    assert_eq!(data.cats[&3].color, "#212121");
+    assert_eq!(data.cats[&4].min, Some(20));
+    assert!(data.cats[&5].archived);
+    assert_eq!(data.plans[&p()][&5], 30);
+    assert!(!db.prepare("PRAGMA foreign_key_check")?.exists([])?);
+    Ok(())
+}
+
+#[test]
 fn migrations_and_restore() -> Result<()> {
-    for v in [1, 2, 3] {
+    for v in [1, 2, 3, 4] {
         let dir = fixture();
         let old = dir.join("old.db");
         let mut src = Connection::open(&old)?;
         super::db::migrate(&mut src, v)?;
+        super::trial::categories(&src)?;
         src.execute("INSERT INTO anotacoes VALUES('2028-02-29','Histórico')", [])?;
         src.execute(
             "INSERT INTO compromissos_fixos VALUES(1,3,'Almoço',2,720,60,'2028-01-01',NULL)",
@@ -294,6 +360,8 @@ fn migrations_and_restore() -> Result<()> {
         let db = open(&old)?;
         let data = load(&db)?;
         assert_eq!(data.notes[&d()], "Histórico");
+        assert_eq!(data.cats.len(), if v == 1 { 1 } else { 2 });
+        assert!(data.cats.values().all(|c| c.archived));
         assert!(data.series[0].on(d()).is_some());
         assert_eq!(data.tasks.len(), usize::from(v > 1));
         let mut store = Store::new(&dir.join("store.db"))?;
@@ -311,6 +379,7 @@ fn migrations_and_restore() -> Result<()> {
 #[test]
 fn integrity_reassignment_and_undo() -> Result<()> {
     let path = fixture().join("test.db");
+    super::trial::categories(&open(&path)?)?;
     let mut s = Store::new(&path)?;
     s.run(&Plan(p(), Some(Map::from([(2, 60), (3, 20)]))))?;
     s.run(&Action::Task(task()))?;
@@ -355,6 +424,166 @@ fn weekly_and_daily_tasks() -> Result<()> {
     assert_eq!(data.tasks.len(), 1);
     assert_eq!(data.tasks[0].p, w);
     assert_eq!(data.series.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn task_intervals_and_one_day_goals() -> Result<()> {
+    use crate::form::Form;
+    let mut db = empty()?;
+    let data = load(&db)?;
+    let mut f = Form::task(p(), 0);
+    f.name = "Avulsa".into();
+    f.frequency = 1;
+    f.times = "0".into();
+    assert!(f.make(&data).is_err());
+    f.times = "4".into();
+    let data = run(&mut db, f.make(&data)?.0)?;
+    assert_eq!(task_totals(&data.checklist(p())), (0, 4));
+    assert!(data.checklist(Period::daily(day(d(), 1))).is_empty());
+    f.frequency = 4;
+    f.interval = "2".into();
+    f.times = "1".into();
+    f.until = date(month(d(), 4));
+    let data = run(&mut db, f.make(&data)?.0)?;
+    for m in 1..=6 {
+        let entries = data.checklist(Period::daily(month(d(), m)));
+        assert_eq!(entries.len(), usize::from(m == 2 || m == 4));
+    }
+    let mut fixed = Form::fixed(&data, day(d(), 7));
+    fixed.name = "Blocos".into();
+    fixed.times = "3".into();
+    fixed.unit = 0;
+    let data = run(&mut db, fixed.make(&data)?.0)?;
+    let day_with_slots = Period::daily(day(d(), 7));
+    assert_eq!(data.projected(day_with_slots).len(), 3);
+    fixed.extra = "08:30, 12:30".into();
+    assert!(fixed.make(&data).is_err());
+    fixed.full = true;
+    assert!(fixed.make(&data).is_err());
+    Ok(())
+}
+#[test]
+fn recurring_checklist_counts_are_independent_and_printable() -> Result<()> {
+    use crate::form::{Form, What};
+    let mut db = empty()?;
+    let w = Period::new(1, d(), 1);
+    let mut f = Form::task(w, 0);
+    f.name = "Caminhada".into();
+    f.frequency = 3;
+    f.times = "2".into();
+    f.duration = "15".into();
+    f.since = date(w.start);
+    f.days = [true, false, true, false, true, false, false];
+    let action = f.make(&load(&db)?)?.0;
+    let data = run(&mut db, action)?;
+    let id = data.tasks[0].id;
+    assert_eq!(task_totals(&data.checklist(w)), (0, 6));
+    assert_eq!(data.checklist(w).iter().map(Tick::minutes).sum::<i64>(), 90);
+    assert!(run(&mut db, Progress(id, day(w.start, 1), 1)).is_err());
+    run(&mut db, Progress(id, w.start, 1))?;
+    run(&mut db, Progress(id, w.start, 1))?;
+    assert!(run(&mut db, Progress(id, w.start, 1)).is_err());
+    let data = run(&mut db, Progress(id, day(w.start, 2), 1))?;
+    assert_eq!(task_totals(&data.checklist(w)), (3, 6));
+    assert_eq!(
+        task_totals(&data.checklist(Period::daily(day(w.start, 4)))),
+        (0, 2)
+    );
+    assert_eq!(
+        task_totals(&data.checklist(Period::daily(day(w.start, 7)))),
+        (0, 2)
+    );
+    let pages = layout(&data, w, &[], &[])?;
+    let rendered = format!("{pages:?}");
+    assert_eq!(rendered.matches("Caminhada").count(), 3);
+    assert!(rendered.contains("1 de 2"));
+    assert!(pdf(&pages)?.starts_with(b"%PDF"));
+    let mut edit = Form::new(What::Task(data.tasks[0].clone()));
+    edit.note = "Ao ar livre".into();
+    let changed = run(&mut db, edit.make(&data)?.0)?;
+    assert_eq!(task_totals(&changed.checklist(w)), (3, 6));
+    edit.times = "1".into();
+    assert!(edit.make(&changed).is_err());
+    let data = run(&mut db, Progress(id, w.start, -1))?;
+    assert_eq!(task_totals(&data.checklist(w)), (2, 6));
+    let backup = fixture().join("progresso.db");
+    export(&db, &backup)?;
+    let data = load(&read_copy(&backup)?)?;
+    assert_eq!(task_totals(&data.checklist(w)), (2, 6));
+    let data = run(&mut db, Clear(Period::daily(w.start)))?;
+    assert!(data.checklist(Period::daily(w.start)).is_empty());
+    assert_eq!(task_totals(&data.checklist(w)), (1, 4));
+    Ok(())
+}
+#[test]
+fn fixed_time_slots_are_independent_and_protected() -> Result<()> {
+    let mut db = empty()?;
+    let mut s = series();
+    s.base = d();
+    s.start = d();
+    s.unit = 0;
+    s.every = 1;
+    s.t = 480;
+    s.n = 30;
+    s.extra = vec![780, 1080];
+    s.exceptions.insert(day(d(), 1), None);
+    s.exceptions.insert(day(d(), 2), Some((720, 45)));
+    let data = run(&mut db, SaveSeries(s.clone()))?;
+    assert_eq!(data.projected(Period::daily(day(d(), 1))).len(), 0);
+    assert_eq!(data.projected(Period::daily(day(d(), 2))).len(), 1);
+    let mut slots = data.projected(p());
+    assert_eq!(slots.len(), 3);
+    assert!(run(&mut db, Action::save(Block::new(1, d(), 795, 15))).is_err());
+    let mut clash = s.clone();
+    clash.t = 1080;
+    clash.extra.clear();
+    assert!(run(&mut db, SaveSeries(clash)).is_err());
+    let mut night = s.clone();
+    night.t = 0;
+    night.extra = vec![1425];
+    assert!(night.conflict(&night, true).is_some());
+    for i in [0, 2] {
+        slots[i].inform(15);
+        run(&mut db, Action::save(slots[i].clone()))?;
+    }
+    let data = load(&db)?;
+    let slots = data.projected(p());
+    assert_eq!(
+        slots.iter().map(Block::done).collect::<Vec<_>>(),
+        vec![true, false, true]
+    );
+    let pages = layout(&data, p(), &slots, &draft(&data, p(), &slots))?;
+    assert_eq!(format!("{pages:?}").matches("Encontro").count(), 3);
+    for i in 1..=3 {
+        assert!(format!("{pages:?}").contains(&format!("Fixo {i}/3")));
+    }
+    let mut lines = draft(&data, p(), &slots);
+    lines[1].from = "12:30".into();
+    assert!(changes(&data, p(), &slots, &lines).is_err());
+    Ok(())
+}
+#[test]
+fn migrate_v3_with_completed_blocks() -> Result<()> {
+    let root = fixture();
+    let path = root.join("v3.db");
+    let mut db = Connection::open(&path)?;
+    super::db::migrate(&mut db, 3)?;
+    super::trial::categories(&db)?;
+    db.execute_batch(
+        "INSERT INTO compromissos_fixos VALUES(1,3,'Teste',127,720,30,'2028-02-01',NULL);
+        INSERT INTO blocos VALUES(42,3,'2028-02-29',720,30,'Teste','','FIXO',1,0,0);
+        INSERT INTO realizado_diario VALUES(42,'2028-02-29',25,NULL,NULL,NULL);",
+    )?;
+    drop(db);
+    let db = open(&path)?;
+    let data = load(&db)?;
+    assert_eq!(data.projected(p()).len(), 1);
+    assert_eq!(data.blocks[0].actual_minutes(p()), 25);
+    assert!(fs::read_dir(&root)?.flatten().any(|e| e
+        .file_name()
+        .to_string_lossy()
+        .starts_with("antes-do-Rust-v3")));
     Ok(())
 }
 
@@ -482,9 +711,14 @@ fn compatibility_fixture() -> Result<()> {
     let isolated = fixture();
     let generated = isolated.join("ensaio.db");
     super::trial::sample(&generated, &isolated)?;
-    assert_eq!(load(&read_copy(&generated)?)?.tasks.len(), 2);
+    let sample = load(&read_copy(&generated)?)?;
+    assert_eq!(sample.tasks.len(), 3);
+    assert_eq!(
+        task_totals(&sample.checklist(Period::daily(today()))),
+        (2, 4)
+    );
     if let Some(dir) = std::env::var_os("ROTINA_AMOSTRAS").map(PathBuf::from) {
-        let path = dir.join("java.db");
+        let path = dir.join("referencia.db");
         let db = read_copy(&path)?;
         let data = load(&db)?;
         assert_eq!(data.tasks[0].title, "Português");
@@ -503,7 +737,7 @@ fn compatibility_fixture() -> Result<()> {
         let restored = load(&migrated)?;
         assert_eq!(
             migrated.query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0))?,
-            3
+            5
         );
         assert!(
             format!("{restored:?}") == format!("{d:?}"),
@@ -514,7 +748,7 @@ fn compatibility_fixture() -> Result<()> {
                 .to_string_lossy()
                 .starts_with("antes-do-Rust-v")
         });
-        if before[63] < 3 {
+        if before[63] < 5 {
             let backup = read_copy(&safe.expect("Cópia de segurança").path())?;
             assert!(
                 format!("{:?}", load(&backup)?) == format!("{d:?}"),
